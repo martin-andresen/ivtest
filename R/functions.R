@@ -1885,6 +1885,137 @@ crossfit_hat <- function(DT,
   invisible(DT)
 }
 
+# ========= Helper: nuisance forest on one row per cell =========
+
+## Weighted mean of `v` by group `g` (integer 1..G) with weights `w`; a group whose values are all equal
+## gets that value exactly, and a group with zero total weight the unweighted mean. Non-finite values are
+## left out; a group without any gets NA. Returns list(mean, differs).
+cell_means <- function(v, w, g, G) {
+  ok <- is.finite(v)
+  gk <- g[ok]
+  vk <- v[ok]
+  wk <- w[ok]
+  out <- rep(NA_real_, G)
+  differs <- logical(G)
+  if (!length(vk)) return(list(mean = out, differs = differs))
+  first <- !duplicated(gk)
+  present <- gk[first]
+  firstval <- rep(NA_real_, G)
+  firstval[present] <- vk[first]
+  differs[unique(gk[vk != firstval[gk]])] <- TRUE
+  sums <- rowsum(cbind(wk * vk, wk, vk, 1), gk, reorder = TRUE)
+  idx <- as.integer(rownames(sums))
+  wm <- ifelse(sums[, 2L] > 0, sums[, 1L] / sums[, 2L], sums[, 3L] / sums[, 4L])
+  out[idx] <- wm
+  const <- present[!differs[present]]
+  out[const] <- firstval[const]
+  list(mean = out, differs = differs)
+}
+
+## crossfit_hat() on one row per cell: cell of `level_name` x `margins` x sample half. The target and every
+## feature enter as weighted cell means (row weights `weight_name`, 1 without), and the forest weights each
+## cell by the sum of its row weights (rows with a finite target). For features that are constant within
+## cells this is the same weighted least-squares problem as on the rows, while minimum node sizes count cells.
+## Predictions are copied back to the rows. Folds and clusters must be constant within a cell. Returns a
+## description of the cell table: `cells` (by margin) and `within` (share of each variable's weighted
+## variation that is within cells, by margin).
+crossfit_hat_level <- function(DT,
+                               i = NULL,
+                               y_name,
+                               x_names,
+                               level_name,
+                               margins = NULL,
+                               weight_name = NULL,
+                               cluster_name = NULL,
+                               folds = NULL,
+                               sample_name = "sample",
+                               forest_opts = list(),
+                               hat_suffix = ".hat",
+                               hat_suffix_o = NULL,
+                               mode = c("within", "across", "both"),
+                               progress_title = NULL) {
+  stopifnot(data.table::is.data.table(DT), is.character(level_name), length(level_name) == 1L)
+  mode <- match.arg(mode)
+  if (is.null(i)) i <- DT[, .I]
+  i <- as.integer(i)
+  n_i <- length(i)
+  if (n_i == 0L) return(invisible(NULL))
+  margins <- as.character(margins %||% character())
+  keys <- unique(c(level_name, margins, sample_name))
+
+  key_dt <- DT[i, keys, with = FALSE]
+  g <- data.table::frankv(key_dt, ties.method = "dense")
+  g <- match(g, unique(g))                 # cells numbered by first appearance
+  first <- !duplicated(g)
+  G <- sum(first)
+  w <- if (!is.null(weight_name)) as.numeric(DT[[weight_name]][i]) else rep(1, n_i)
+
+  constant_in_cell <- function(col) {
+    v <- DT[[col]][i]
+    if (any(v != v[first][g], na.rm = TRUE)) {
+      stop("`", col, "` varies within a cell of `Zlevel`.", call. = FALSE)
+    }
+  }
+  for (col in c(cluster_name, folds)) constant_in_cell(col)
+
+  cells <- key_dt[first]
+  for (col in setdiff(c(cluster_name, folds), keys)) data.table::set(cells, j = col, value = DT[[col]][i][first])
+
+  y <- as.numeric(DT[[y_name]][i])
+  ym <- cell_means(y, w, g, G)
+  W <- as.numeric(rowsum(w * is.finite(y), g, reorder = TRUE))
+  data.table::set(cells, j = y_name, value = ym$mean)
+  data.table::set(cells, j = "level_w__", value = W)
+
+  W_all <- as.numeric(rowsum(w, g, reorder = TRUE))
+  cell_margin <- if (length(margins)) data.table::frankv(cells[, margins, with = FALSE], ties.method = "dense") else rep(1L, G)
+  row_margin <- cell_margin[g]
+  n_margins <- max(cell_margin)
+  ## share of the weighted variation of `v` (around its mean within the margin cell) that is within cells
+  within_share <- function(v, vm) {
+    ok <- is.finite(v)
+    vapply(split(which(ok), factor(row_margin[ok], levels = seq_len(n_margins))), function(r) {
+      total <- sum(w[r] * (v[r] - sum(w[r] * v[r]) / sum(w[r]))^2)
+      if (!is.finite(total) || total <= 0) return(0)
+      sum(w[r] * (v[r] - vm[g[r]])^2) / total
+    }, numeric(1L))
+  }
+  within <- list(within_share(y, ym$mean))
+  differs <- c(any(ym$differs))
+  for (col in x_names) {
+    v <- as.numeric(DT[[col]][i])
+    xm <- cell_means(v, w, g, G)
+    data.table::set(cells, j = col, value = xm$mean)
+    within <- c(within, list(if (any(xm$differs)) within_share(v, xm$mean) else numeric(n_margins)))
+  }
+
+  crossfit_hat(cells, y_name = y_name, x_names = x_names, margins = if (length(margins)) margins else NULL,
+               weight_name = "level_w__", cluster_name = cluster_name, folds = folds, sample_name = sample_name,
+               forest_opts = forest_opts, hat_suffix = hat_suffix, hat_suffix_o = hat_suffix_o, mode = mode,
+               progress_title = progress_title)
+
+  for (suffix in c(hat_suffix, hat_suffix_o)) {
+    col <- paste0(y_name, suffix)
+    if (!(col %in% names(DT))) DT[, (col) := NA_real_]
+    data.table::set(DT, i = i, j = col, value = cells[[col]][g])
+  }
+
+  rows_per_cell <- tabulate(g, G)
+  margin_values <- if (length(margins)) cells[match(seq_len(n_margins), cell_margin), margins, with = FALSE] else NULL
+  with_margins <- function(tab, id) if (is.null(margin_values)) tab else cbind(margin_values[id], tab)
+  invisible(list(
+    cells = data.table::rbindlist(lapply(seq_len(n_margins), function(m) {
+      k <- cell_margin == m
+      with_margins(data.table::data.table(cells = sum(k), effective_cells = sum(W_all[k])^2 / sum(W_all[k]^2),
+                                          rows_min = min(rows_per_cell[k]), rows_median = as.numeric(stats::median(rows_per_cell[k])),
+                                          rows_max = max(rows_per_cell[k])), m)
+    })),
+    within = data.table::rbindlist(Map(function(variable, share) {
+      with_margins(data.table::data.table(variable = variable, within_share = as.numeric(share)), seq_len(n_margins))
+    }, c("(target)", x_names), within))
+  ))
+}
+
 leave_cluster_out_mean <- function(DT,
                                    y_name,
                                    cluster_name = NULL,
@@ -2511,7 +2642,8 @@ estimate_conditional_mean <- function(DT,
                                       return_residual = FALSE,
                                       partial_out_y_fe = TRUE,
                                       i = NULL,
-                                      progress_title = NULL) {
+                                      progress_title = NULL,
+                                      level = NULL) {
   stopifnot(data.table::is.data.table(DT))
   stopifnot(y_name %in% names(DT))
 
@@ -2537,6 +2669,7 @@ estimate_conditional_mean <- function(DT,
   }
 
   X_info <- NULL
+  level_info <- NULL
 
   ## X residualization is full-sample within by_fe, not by sample half.
   if (!isTRUE(parametric) && has_X_expr && is.null(x_names)) {
@@ -2664,21 +2797,44 @@ estimate_conditional_mean <- function(DT,
       ## "both" (out_hat_o) also needs both halves in the same group, like "across".
       if (!is.null(out_hat_o)) xfit_mode <- "both"
 
-      crossfit_hat(
-        DT,
-        i = i,
-        y_name = y_for_rf,
-        x_names = x_names,
-        folds = foldname,
-        margins = if (xfit_mode %in% c("across", "both")) by else by_sp,
-        weight_name = weight,
-        cluster_name = cluster,
-        mode = xfit_mode,
-        forest_opts = forest_opts,
-        hat_suffix = ".sp_hat",
-        hat_suffix_o = if (!is.null(out_hat_o)) ".sp_hat_o" else NULL,
-        progress_title = progress_title
-      )
+      margins_xfit <- if (xfit_mode %in% c("across", "both")) by else by_sp
+      suffix_o <- if (!is.null(out_hat_o)) ".sp_hat_o" else NULL
+
+      ## `level`: the same forests on one row per cell (see crossfit_hat_level()).
+      if (is.null(level)) {
+        crossfit_hat(
+          DT,
+          i = i,
+          y_name = y_for_rf,
+          x_names = x_names,
+          folds = foldname,
+          margins = margins_xfit,
+          weight_name = weight,
+          cluster_name = cluster,
+          mode = xfit_mode,
+          forest_opts = forest_opts,
+          hat_suffix = ".sp_hat",
+          hat_suffix_o = suffix_o,
+          progress_title = progress_title
+        )
+      } else {
+        level_info <- crossfit_hat_level(
+          DT,
+          i = i,
+          y_name = y_for_rf,
+          x_names = x_names,
+          level_name = level,
+          folds = foldname,
+          margins = margins_xfit,
+          weight_name = weight,
+          cluster_name = cluster,
+          mode = xfit_mode,
+          forest_opts = forest_opts,
+          hat_suffix = ".sp_hat",
+          hat_suffix_o = suffix_o,
+          progress_title = progress_title
+        )
+      }
 
       DT[i, (y_sp_hat) := .SD[[paste0(y_for_rf, ".sp_hat")]],
          .SDcols = paste0(y_for_rf, ".sp_hat")]
@@ -2751,7 +2907,8 @@ estimate_conditional_mean <- function(DT,
     hat = out_hat,
     resid = if (isTRUE(return_residual)) out_resid else NULL,
     x_names = x_names,
-    x_info = X_info
+    x_info = X_info,
+    level = level_info
   )
 }
 

@@ -28,7 +28,7 @@ lits <- unlist(lapply(c("R/montest.R", "R/functions.R", "R/seqtest.R"), function
   gsub('"', "", unlist(m))
 }))
 internal_cols <- c("Q", "Q.hat", "sample", "zmargin", "dval", "yval", "condition", "equation", "block", "id_",
-                   "scores", "scores_v", "pred", "pred_o", "w_eff", "linear", "Avals", "cf_fold")
+                   "scores", "scores_v", "pred", "pred_o", "w_eff", "linear", "Avals", "cf_fold", "zcell__", "level_w__")
 nm <- sort(unique(c(hits, internal_cols)))
 nm <- nm[!grepl("^[.]", nm) & nzchar(nm) & make.names(nm) == nm]
 writeLines(c(

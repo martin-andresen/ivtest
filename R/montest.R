@@ -193,6 +193,19 @@
 #'   check the variable before binning, so cutting a three-valued D to two values does not make \code{"AHS"} run:
 #'   binarize D outside \code{montest()} for that. With \code{block}, D and Y may not need binning
 #'   (\code{"none"} or a count at least as large as the number of distinct values).
+#' @param Zlevel Optional character vector naming columns whose combinations are the cells at which the instrument is
+#'   set (for example \code{c("state", "cohort")}). The forest model of the instrument, and of its conditional variance
+#'   where one is fitted, is then estimated on one row per cell (and margin, block and sample half): the target (the
+#'   instrument after fixed effects) and every covariate enter as cell means weighted by \code{weight}, and the forest
+#'   weights each cell by its total weight, so that for covariates constant within cells the weighted least-squares
+#'   problem is that of the rows. Minimum node sizes (\code{min.node.size} in \code{Zparameters}) then count cells,
+#'   not rows; \code{Zparameters = list(tune.parameters = "min.node.size")} lets \code{grf} tune it. Fixed effects are
+#'   still removed row by row; covariates that vary within cells enter as cell means, with a message. The instrument
+#'   must be constant within every cell, and every cell must lie within one cluster, so \code{cluster} is required when
+#'   cells have several rows (it is never set automatically). All other models (outcome, treatment, score variance,
+#'   causal forests), the scores, tests and overlap diagnostics use the rows. Under \code{parametric = TRUE} only a
+#'   forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
+#'   number given unequal weights, rows per cell and the share of each variable's variation that is within cells.
 #' @param Zcontrol Logical, default TRUE; used only with several instruments (\code{D ~ Z1 + Z2}). Each instrument
 #'   is then tested as a separate block of one stacked problem (the block label is the instrument name) with the
 #'   other instruments as additional covariates (in \code{fml}, \code{fml.Z}, \code{fml.Q}, \code{fml.C},
@@ -485,7 +498,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=FALSE,target=NULL,
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
-                 Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list()
+                 Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),
+                 Zlevel=NULL
 ){
 
   ## Run the call once more under capture_log(), which records its output in the `log` element.
@@ -622,7 +636,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## output); formulas and column-name arguments are rewritten accordingly. See alias_collisions().
   args_orig <- list(fml = fml, fml.Z = fml.Z, fml.Q = fml.Q, fml.varZ = fml.varZ,
                     fml.C = fml.C, fml.varS = fml.varS,
-                    weight = weight, cluster = cluster, block = block)
+                    weight = weight, cluster = cluster, block = block, Zlevel = Zlevel)
   ## In the stacked call for several instruments, `unit__` is the package's own column (see stack_instruments()).
   reserved <- if (isTRUE(.z_by_block)) setdiff(.mt_reserved, "unit__") else .mt_reserved
   alias_map <- alias_collisions(names(data), reserved)
@@ -637,6 +651,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     weight <- alias_name(weight, alias_map)
     cluster <- alias_name(cluster, alias_map)
     block <- alias_name(block, alias_map)
+    Zlevel <- alias_name(Zlevel, alias_map)
   }
 
   target <- if (is.null(target)) "all" else match.arg(target, c("all", "overlap"))
@@ -1246,6 +1261,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
   }
 
+  if (!is.null(Zlevel) &&
+      (!is.character(Zlevel) || !length(Zlevel) || anyNA(Zlevel) || !all(Zlevel %in% colnames(data)))) {
+    stop("Argument Zlevel must name one or more columns in data.", call. = FALSE)
+  }
+
   time <- rbind(time, "Check input" = proc.time())
 
   ###################### 2 Prepare data #########################3
@@ -1268,6 +1288,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     Y, D, Z,
     weight,
     cluster,
+    Zlevel,
     if (has_block) "block",
     if (isTRUE(.z_by_block)) "unit__"
   ))
@@ -1364,6 +1385,25 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     }
   obs=c(N=n,G=G)
   data[, id_ := .I]
+
+  ## `Zlevel`: the cells at which the instrument is set. The forest models of the instrument are fitted on one
+  ## row per cell, which needs the instrument to be constant within cells and every cell to belong to one
+  ## cluster (sample halves, folds and forest subsamples are drawn by cluster).
+  if (!is.null(Zlevel)) {
+    data[, zcell__ := .GRP, by = Zlevel]
+    z_by_cell <- data[, .(n_values = data.table::uniqueN(.SD[[1L]])),
+                      by = c("zcell__", if (isTRUE(.z_by_block)) "block"), .SDcols = Z]
+    if (any(z_by_cell$n_values > 1L)) {
+      stop(sprintf("Zlevel: the instrument `%s` varies within %d of %d cells. `Zlevel` must name the cells at which the instrument is set.",
+                   restore_aliases(Z, alias_map), sum(z_by_cell$n_values > 1L), nrow(z_by_cell)), call. = FALSE)
+    }
+    n_cl <- if (is.null(cluster)) data[, .(n = .N), by = "zcell__"]$n else
+      data[, .(n = data.table::uniqueN(.SD[[1L]])), by = "zcell__", .SDcols = cluster]$n
+    if (any(n_cl > 1L)) {
+      stop("Zlevel: cells are spread over several ", if (is.null(cluster)) "rows without `cluster`" else "clusters",
+           ". Set `cluster` to the `Zlevel` cells or to a variable that groups whole cells.", call. = FALSE)
+    }
+  }
 
   ## ---- Overlap check 1: is a binary Z a deterministic threshold function of a covariate / FE-slope
   ## variable (sharp-cutoff, regression-discontinuity structure)? See `overlap.check`. Run here on the
@@ -1856,9 +1896,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     keep_x = TRUE,
     return_residual = FALSE,
     partial_out_y_fe = TRUE,
-    progress_title = if (length(margins) > 0L) step_bar(lbl_Z, always = TRUE)
+    progress_title = if (length(margins) > 0L) step_bar(lbl_Z, always = TRUE),
+    level = if (!is.null(Zlevel)) "zcell__"
   )
   if (!is.null(rows_est)) copy_from_ref(zhat)
+  v_level <- NULL
 
   ## Same covariates for Q.hat as for Z.hat: reuse the columns just built (not with an instrument
   ## stack, where Z's are residualized within each block).
@@ -1987,7 +2029,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
     ## Restricted to continuous-representation rows: binary rows never need
     ## a fitted model here (see comment block above).
-    estimate_conditional_mean(
+    v_level <- estimate_conditional_mean(
       DT = data,
       y_name = z_resid_sq,
       x_expr = X_expr_varZ,
@@ -2009,9 +2051,35 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       return_residual = FALSE,
       partial_out_y_fe = TRUE,
       i = if (is.null(rows_est)) which(data$z_use_linear_score) else intersect(rows_est, which(data$z_use_linear_score)),
-      progress_title = if (length(margins) > 0L) step_bar(paste0(lbl_Z, " (variance)"), always = TRUE)
-    )
+      progress_title = if (length(margins) > 0L) step_bar(paste0(lbl_Z, " (variance)"), always = TRUE),
+      level = if (!is.null(Zlevel)) "zcell__"
+    )$level
     if (!is.null(rows_est)) copy_from_ref(zvarhat)
+  }
+
+  ## What `Zlevel` did: the cell table of the instrument model (else of the variance model).
+  level_out <- NULL
+  if (!is.null(Zlevel)) {
+    info <- if (!is.null(Z_hat_info$level)) Z_hat_info$level else v_level
+    if (is.null(info)) {
+      warning("`Zlevel` had no effect: the call fits no forest model of the instrument or its variance ",
+              "(parametric = TRUE without a variance forest, or no covariates).", call. = FALSE)
+    } else {
+      within <- data.table::copy(info$within)
+      clean <- gsub("^__[A-Za-z]+_(raw|res|resid)_|_resid$|_res$", "", within$variable)
+      data.table::set(within, j = "variable",
+                      value = ifelse(within$variable == "(target)",
+                                     if (!is.null(Z_hat_info$level)) "instrument" else "instrument variance",
+                                     restore_aliases(clean, alias_map)))
+      level_out <- list(columns = restore_aliases(Zlevel, alias_map), cells = info$cells, within = within)
+      inside <- within[within$within_share > 1e-8 & !grepl("^instrument", within$variable), ]
+      if (nrow(inside)) {
+        top <- tapply(inside$within_share, inside$variable, max)
+        top <- sort(top, decreasing = TRUE)
+        message("Zlevel: covariates that vary within cells enter the instrument model as weighted cell means (share of ",
+                "variation within cells): ", paste0(names(top), " (", sprintf("%.1f%%", 100 * top), ")", collapse = ", "), ".")
+      }
+    }
   }
 
   if (need_ols_v) {
@@ -3983,7 +4051,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   if (length(alias_map)) {
     ## Report the caller's own names, not the internal aliases.
     for (nm in c("fml", "fml.Z", "fml.Q", "fml.varZ", "fml.C", "fml.varS")) options[nm] <- list(args_orig[[nm]])
-    for (nm in c("weight", "cluster", "block")) {
+    for (nm in c("weight", "cluster", "block", "Zlevel")) {
       if (is.character(options[[nm]])) options[[nm]] <- restore_aliases(options[[nm]], alias_map)
     }
     if (!is.null(Ylookup)) data.table::setnames(Ylookup, restore_aliases(names(Ylookup), alias_map))
@@ -4012,7 +4080,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     overlap = list(
       separation = ovl$sep,
       residual_share = if (length(ovl$rho)) data.table::rbindlist(ovl$rho, use.names = TRUE, fill = TRUE) else NULL,
-      check = overlap.check),
+      check = overlap.check,
+      level = level_out),
     margins = margin_index[, setdiff(names(margin_index), "Avals"), with = FALSE],
     Ylookup = Ylookup,
     binning = c(if (need_binarized_Z) list(Z = bin_info(spec_Z)),

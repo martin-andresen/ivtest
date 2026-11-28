@@ -78,7 +78,8 @@ montest(
   Yparameters = list(),
   Qparameters = list(),
   Cparameters = list(),
-  Sparameters = list()
+  Sparameters = list(),
+  Zlevel = NULL
 )
 }
 \arguments{
@@ -455,6 +456,20 @@ Unless \code{num.trees} is supplied, the nuisance forests (\code{Zparameters}, \
 \code{Qparameters}, \code{Sparameters}) use 500 trees and the causal/outcome forests (\code{Cparameters}) use 2000.
 If \code{Sparameters} is empty, the score-variance forest of \code{priority} uses \code{Cparameters} (so it must then
 only contain arguments \code{regression_forest} accepts).}
+
+\item{Zlevel}{Optional character vector naming columns whose combinations are the cells at which the instrument is
+set (for example \code{c("state", "cohort")}). The forest model of the instrument, and of its conditional variance
+where one is fitted, is then estimated on one row per cell (and margin, block and sample half): the target (the
+instrument after fixed effects) and every covariate enter as cell means weighted by \code{weight}, and the forest
+weights each cell by its total weight, so that for covariates constant within cells the weighted least-squares
+problem is that of the rows. Minimum node sizes (\code{min.node.size} in \code{Zparameters}) then count cells,
+not rows; \code{Zparameters = list(tune.parameters = "min.node.size")} lets \code{grf} tune it. Fixed effects are
+still removed row by row; covariates that vary within cells enter as cell means, with a message. The instrument
+must be constant within every cell, and every cell must lie within one cluster, so \code{cluster} is required when
+cells have several rows (it is never set automatically). All other models (outcome, treatment, score variance,
+causal forests), the scores, tests and overlap diagnostics use the rows. Under \code{parametric = TRUE} only a
+forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
+number given unequal weights, rows per cell and the share of each variable's variation that is within cells.}
 }
 \value{
 A named list:

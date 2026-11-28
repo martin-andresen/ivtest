@@ -12,7 +12,9 @@
 #' holds that method's \code{minp} for all seeds. This is valid under arbitrary dependence between the seeds, for
 #' any number of seeds (Rüger 1978; Meinshausen, Meier and Bühlmann 2009), provided each single-seed p-value is
 #' valid. Chernozhukov, Demirer, Duflo and Fernández-Val (2025) likewise take medians of p-values over many data
-#' splits and adjust the level. \code{p.holm} is the headline. \code{p.raw} is not corrected for multiple testing when a run has more
+#' splits and show that the factor 2 can be dropped under an additional median concentration condition. That
+#' condition is not established for these tests, so \code{p_agg} keeps the factor 2.
+#' \code{p.holm} is the headline. \code{p.raw} is not corrected for multiple testing when a run has more
 #' than one test, and each of the other methods is only as valid as its single-seed p-value is. A seed that fails,
 #' or has a missing p-value, counts as p = 1. \code{reject_share} is the share of seeds with a p-value of at most
 #' \code{alpha}; it describes the variation between seeds and is not a test. Cells are not matched across seeds,

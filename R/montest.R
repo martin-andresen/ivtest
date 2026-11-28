@@ -136,8 +136,10 @@
 #'   zero-covariance data point to the classical estimator (correctly diluting a
 #'   heterogeneous effect toward its population average) rather than being uninformative.
 #' @param weight Optional character scalar naming a nonnegative weight variable.
-#' @param cluster Optional character scalar naming a cluster identifier. Cluster-robust
-#'   inference is used in forest-based testing. CART testing cannot be combined with cluster.
+#' @param cluster Optional character scalar naming a cluster identifier. Whole clusters are assigned to the sample
+#'   halves and inner folds, the nuisance and causal forests subsample clusters (so an out-of-bag prediction uses no
+#'   row of the predicted row's own cluster), and inference in forest-based testing is cluster-robust.
+#'   CART testing cannot be combined with cluster.
 #' @param seed Integer random seed, default 10101, set to NULL to disable setting seed
 #' @param miness Positive number, default 10. For the local (forest/CART) tests with a binary instrument: the
 #'   minimum effective sample size of the inverse probability weights (\eqn{1/e} for \eqn{Z=1}, \eqn{1/(1-e)} for

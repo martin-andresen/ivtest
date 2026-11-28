@@ -1551,6 +1551,7 @@ crossfit_hat <- function(DT,
                          x_names,
                          margins = NULL,
                          weight_name = NULL,
+                         cluster_name = NULL,       # forests subsample, and predict out-of-bag, by cluster
                          folds = NULL,              # NULL => OOB if mode = "within"
                          sample_name = "sample",
                          forest_opts = list(),
@@ -1585,6 +1586,7 @@ crossfit_hat <- function(DT,
   missing_cols <- setdiff(
     c(sample_name, y_name, x_names, grp_cols,
       if (!is.null(weight_name)) weight_name,
+      if (!is.null(cluster_name)) cluster_name,
       if (!is.null(folds)) folds),
     names(DT)
   )
@@ -1618,6 +1620,21 @@ crossfit_hat <- function(DT,
   y_all <- as.numeric(DT[[y_name]])
   w_all <- if (!is.null(weight_name)) as.numeric(DT[[weight_name]]) else NULL
   f_all <- if (!is.null(folds)) DT[[folds]] else NULL
+  ## Integer cluster ids, as in fit_models(): grf's `clusters=` requires numeric mode.
+  cl_all <- if (!is.null(cluster_name)) as.integer(factor(DT[[cluster_name]], exclude = NULL)) else NULL
+  one_cluster_fit <- FALSE
+
+  ## `clusters=` of a forest trained on `idx`. With a single cluster grf returns no out-of-bag
+  ## predictions; such a forest is fitted without clusters, with a warning.
+  clusters_for <- function(idx) {
+    if (is.null(cl_all)) return(NULL)
+    cl <- cl_all[idx]
+    if (data.table::uniqueN(cl) < 2L) {
+      one_cluster_fit <<- TRUE
+      return(NULL)
+    }
+    cl
+  }
 
   preds_buf <- rep(NA_real_, n_i)
   preds_o_buf <- rep(NA_real_, n_i)
@@ -1655,6 +1672,7 @@ crossfit_hat <- function(DT,
           X = X_tr,
           Y = y_tr,
           sample.weights = w_tr,
+          clusters = clusters_for(idx_tr),
           compute.oob.predictions = FALSE
         ),
         forest_opts
@@ -1694,6 +1712,7 @@ crossfit_hat <- function(DT,
           X = X_all[rid[idx_s], , drop = FALSE],
           Y = y_s,
           sample.weights = w_s,
+          clusters = clusters_for(idx_s),
           compute.oob.predictions = TRUE
         ),
         forest_opts
@@ -1735,6 +1754,7 @@ crossfit_hat <- function(DT,
           X = X_all[rid[idx_s], , drop = FALSE],
           Y = y_s,
           sample.weights = w_s,
+          clusters = clusters_for(idx_s),
           compute.oob.predictions = is.null(folds)
         ),
         forest_opts
@@ -1852,6 +1872,11 @@ crossfit_hat <- function(DT,
     pbar$tick(g)
   }
   pbar$close()
+
+  if (one_cluster_fit) {
+    warning("A nuisance forest for '", y_name, "' had a single cluster to train on and was fitted without clusters: ",
+            "its predictions use other rows of the same cluster.", call. = FALSE)
+  }
 
   DT[i, (hat_col) := preds_buf]
   if (!is.null(hat_col_o)) DT[i, (hat_col_o) := preds_o_buf]
@@ -2647,6 +2672,7 @@ estimate_conditional_mean <- function(DT,
         folds = foldname,
         margins = if (xfit_mode %in% c("across", "both")) by else by_sp,
         weight_name = weight,
+        cluster_name = cluster,
         mode = xfit_mode,
         forest_opts = forest_opts,
         hat_suffix = ".sp_hat",
@@ -7550,7 +7576,10 @@ overlap_separation <- function(data, Z, vars, weight = NULL, tol = 0.99, max_var
 ## fixed effects alone (on the plain weighted mean when there are none). A value near 0
 ## means the covariates (or a flexible function of them / of the partialled-out
 ## fixed effects) nearly determine Z. rho_FE = sum(w Zt_FE^2) / sum(w (Z-mean)^2) is
-## returned for information. Returns the minimum of rho_X over margins.
+## returned for information. All sums run over the same rows, those the regression on
+## the fixed effects keeps (`n` counts them): it leaves out singletons, which carry no
+## fixed-effect-adjusted variation, and rows with a missing fixed effect. Returns one
+## row per Z margin.
 overlap_residual_share <- function(data, Z, zhat, weight = NULL, fe_expr = NULL,
                                    by = "zmargin") {
   zhat_col <- zhat
@@ -7562,10 +7591,8 @@ overlap_residual_share <- function(data, Z, zhat, weight = NULL, fe_expr = NULL,
   out <- lapply(unique(grp), function(g) {
     i <- which(grp == g & is.finite(zv) & is.finite(zh) & is.finite(w_all) & w_all > 0)
     if (length(i) < 20L) return(NULL)
-    w <- w_all[i]; z <- zv[i]
-    zc <- z - stats::weighted.mean(z, w)
-    tot <- sum(w * zc^2)
-    zt <- zc
+    w <- w_all[i]; z <- zv[i]; zhi <- zh[i]
+    zt <- NULL
     if (!is.null(fe_expr)) {
       sub <- data.table::data.table(.z = z, .w = w)
       fe_vars <- all.vars(fe_expr)
@@ -7573,12 +7600,21 @@ overlap_residual_share <- function(data, Z, zhat, weight = NULL, fe_expr = NULL,
       fml <- eval(bquote(.z ~ 1 | .(fe_expr)))
       m <- tryCatch(fixest::feols(fml, data = sub, weights = sub$.w, nthreads = 1L, notes = FALSE, warn = FALSE),
                     error = function(e) NULL)
-      if (!is.null(m)) zt <- as.numeric(stats::resid(m))
+      ## One entry per row, NA for the rows the regression leaves out.
+      if (!is.null(m)) zt <- as.numeric(stats::resid(m, na.rm = FALSE))
     }
+    if (!is.null(zt)) {
+      kept <- is.finite(zt)
+      w <- w[kept]; z <- z[kept]; zhi <- zhi[kept]; zt <- zt[kept]
+      if (!length(z)) return(NULL)
+    }
+    zc <- z - stats::weighted.mean(z, w)
+    tot <- sum(w * zc^2)
+    if (is.null(zt)) zt <- zc
     den <- sum(w * zt^2)
-    num <- sum(w * (z - zh[i])^2)
+    num <- sum(w * (z - zhi)^2)
     if (!is.finite(den) || den <= 0 || !is.finite(tot) || tot <= 0) return(NULL)
-    data.table::data.table(margin = g, rho_X = num / den, rho_FE = den / tot, n = length(i))
+    data.table::data.table(margin = g, rho_X = num / den, rho_FE = den / tot, n = length(z))
   })
   out <- data.table::rbindlist(out)
   if (nrow(out) == 0L) NULL else out

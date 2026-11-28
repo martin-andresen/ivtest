@@ -104,8 +104,6 @@ effects are still partialled out linearly (\code{feols}) before the forest.}
 
 \item{fml.C}{Optional: A one-sided formula for the covariates of the causal forest and the subgroup search. Defaults to the X part of the general formula in fml. With fixed effects, see \code{C.features} for how they enter the search.}
 
-\item{C.features}{With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the nuisances of Z, Q and the score variance use residualized covariates in every case. Without fixed effects the three are the same.}
-
 \item{fml.varS}{Optional: A one-sided formula for the covariates of the score-variance model used when \code{priority = TRUE}. Defaults to \code{fml.C}.}
 
 \item{condition}{Character vector selecting which tests to run. Allowed values are any combination of
@@ -185,8 +183,10 @@ heterogeneous effect toward its population average) rather than being uninformat
 
 \item{weight}{Optional character scalar naming a nonnegative weight variable.}
 
-\item{cluster}{Optional character scalar naming a cluster identifier. Cluster-robust
-inference is used in forest-based testing. CART testing cannot be combined with cluster.}
+\item{cluster}{Optional character scalar naming a cluster identifier. Whole clusters are assigned to the sample
+halves and inner folds, the nuisance and causal forests subsample clusters (so an out-of-bag prediction uses no
+row of the predicted row's own cluster), and inference in forest-based testing is cluster-robust.
+CART testing cannot be combined with cluster.}
 
 \item{seed}{Integer random seed, default 10101, set to NULL to disable setting seed}
 
@@ -260,6 +260,8 @@ binarize D outside \code{montest()} for that. With \code{block}, D and Y may not
 
 \item{Y.res}{Logical; if \code{TRUE}, outcomes are residualized from X before tests that use
 outcome on the right hand side \code{MW,AHS}.}
+
+\item{C.features}{With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the nuisances of Z, Q and the score variance use residualized covariates in every case. Without fixed effects the three are the same.}
 
 \item{testtype}{Character string selecting the subset-search routine. Must be
 \code{"forest"} or \code{"CART"}. Default: Forest.}

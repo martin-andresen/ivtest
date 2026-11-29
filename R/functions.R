@@ -2619,6 +2619,75 @@ make_safe_name <- function(x) {
 }
 
 
+## Nuisance with additive fixed effects, E[y | X, FE] = m(X) + effects with m a forest on X as it is
+## (`FE.method = "iterate"`): the effects are fitted to y, then in each of `rounds` rounds the forest to y minus the
+## effects and the effects again to y minus the forest prediction. The forest is the one used otherwise
+## (crossfit_hat(), or crossfit_hat_level() with `level`); the effects are fitted within `by_fe` on the rows `i`,
+## both sample halves together. Returns the fitted values on the rows `i`, the root weighted mean squared change in
+## them in the last round relative to the standard deviation of the residual, and the cell table of the last round.
+fe_forest_iterate <- function(DT, i, y_name, x_names, fe_expr, rounds, by_fe = NULL, weight = NULL,
+                              fixest_opts = list(), level = NULL, margins = NULL, cluster = NULL, folds = NULL,
+                              mode = "within", forest_opts = list(), progress_title = NULL) {
+  i <- as.integer(i)
+  n_i <- length(i)
+  res_col <- paste0(y_name, ".it_res")
+  hat_col <- paste0(res_col, ".sp_hat")
+  w <- if (!is.null(weight)) as.numeric(DT[[weight]][i]) else rep(1, n_i)
+
+  ## The fixed-effect step works on its own table of the rows `i`.
+  cols <- unique(c(all.vars(fe_expr), by_fe, weight))
+  cols <- cols[cols %in% names(DT)]
+  sub <- DT[i, cols, with = FALSE]
+  fe_fit <- function(v) {
+    out <- rep(NA_real_, n_i)
+    ok <- which(is.finite(v) & is.finite(w) & w > 0)
+    if (!length(ok)) return(out)
+    s <- sub[ok]
+    data.table::set(s, j = "it_target__", value = v[ok])
+    po <- feols_partial_out(DT = s, y = "it_target__", fe_expr = fe_expr, by = by_fe, weight = weight,
+                            prefix = "it__", keep = "fitted", fixest_opts = fixest_opts)
+    out[ok] <- s[[po$fitted]]
+    out
+  }
+
+  y <- as.numeric(DT[[y_name]][i])
+  effects <- fe_fit(y)
+  hat <- effects
+  change <- NA_real_
+  level_info <- NULL
+  data.table::set(DT, j = res_col, value = NA_real_)
+
+  for (r in seq_len(rounds)) {
+    data.table::set(DT, i = i, j = res_col, value = y - effects)
+    data.table::set(DT, j = hat_col, value = NA_real_)
+    rows <- i[is.finite(y - effects)]
+    title <- if (!is.null(progress_title)) sprintf("%s (round %d of %d)", progress_title, r, rounds)
+    if (is.null(level)) {
+      crossfit_hat(DT, i = rows, y_name = res_col, x_names = x_names, folds = folds, margins = margins,
+                   weight_name = weight, cluster_name = cluster, mode = mode, forest_opts = forest_opts,
+                   hat_suffix = ".sp_hat", progress_title = title)
+    } else {
+      level_info <- crossfit_hat_level(DT, i = rows, y_name = res_col, x_names = x_names, level_name = level,
+                                       folds = folds, margins = margins, weight_name = weight,
+                                       cluster_name = cluster, mode = mode, forest_opts = forest_opts,
+                                       hat_suffix = ".sp_hat", progress_title = title)
+    }
+    m <- DT[[hat_col]][i]
+    effects <- fe_fit(y - m)
+    new <- m + effects
+    ok <- is.finite(new) & is.finite(hat) & is.finite(y) & w > 0
+    if (any(ok)) {
+      e <- y[ok] - new[ok]
+      s <- sqrt(kwmean((e - kwmean(e, w[ok]))^2, w[ok]))
+      change <- if (s > 0) sqrt(kwmean((new[ok] - hat[ok])^2, w[ok])) / s else NA_real_
+    }
+    hat <- new
+  }
+
+  for (cc in intersect(c(res_col, hat_col), names(DT))) data.table::set(DT, j = cc, value = NULL)
+  list(hat = hat, change = change, level = level_info)
+}
+
 estimate_conditional_mean <- function(DT,
                                       y_name,
                                       x_expr,
@@ -2643,9 +2712,12 @@ estimate_conditional_mean <- function(DT,
                                       partial_out_y_fe = TRUE,
                                       i = NULL,
                                       progress_title = NULL,
-                                      level = NULL) {
+                                      level = NULL,
+                                      fe_method = c("demean", "iterate"),
+                                      fe_rounds = 5L) {
   stopifnot(data.table::is.data.table(DT))
   stopifnot(y_name %in% names(DT))
+  fe_method <- match.arg(fe_method)
 
   by <- unique(as.character(by %||% character()))
   by <- by[by %in% names(DT)]
@@ -2670,6 +2742,9 @@ estimate_conditional_mean <- function(DT,
 
   X_info <- NULL
   level_info <- NULL
+  iteration <- NULL
+  ## `iterate`: the forest takes X as it is, so `x_names`, when given, must name such columns.
+  iterate <- fe_method == "iterate" && !isTRUE(parametric) && has_FE && isTRUE(partial_out_y_fe)
 
   ## X residualization is full-sample within by_fe, not by sample half.
   if (!isTRUE(parametric) && has_X_expr && is.null(x_names)) {
@@ -2680,7 +2755,8 @@ estimate_conditional_mean <- function(DT,
       prefix = x_prefix,
       by = by_fe,
       weight = weight,
-      fixest_opts = fixest_opts
+      fixest_opts = fixest_opts,
+      features = if (iterate) "levels" else "nuisance"
     )
 
     x_names <- X_info$x_names
@@ -2695,7 +2771,9 @@ estimate_conditional_mean <- function(DT,
     if (isTRUE(parametric) || !(has_X || (has_X_expr && has_FE))) {
       stop("`out_hat_o` requires parametric = FALSE and covariates.", call. = FALSE)
     }
+    if (iterate) stop("`out_hat_o` is not available with `fe_method = \"iterate\"`.", call. = FALSE)
   }
+  iterate <- iterate && has_X
 
   if (isTRUE(parametric)) {
 
@@ -2750,6 +2828,20 @@ estimate_conditional_mean <- function(DT,
         weight_name = weight
       )
     }
+
+  } else if (iterate) {
+
+    across <- !is.null(crossfit_label) && crossfit_label %in% crossfit && is.null(foldname)
+    it <- fe_forest_iterate(
+      DT, i = i, y_name = y_name, x_names = x_names, fe_expr = fe_expr, rounds = fe_rounds, by_fe = by_fe,
+      weight = weight, fixest_opts = fixest_opts, level = level, margins = if (across) by else by_sp,
+      cluster = cluster, folds = foldname, mode = if (across) "across" else "within", forest_opts = forest_opts,
+      progress_title = progress_title
+    )
+    val <- it$hat
+    DT[i, (out_hat) := val]
+    level_info <- it$level
+    iteration <- data.table::data.table(rounds = as.integer(fe_rounds), change = it$change)
 
   } else {
 
@@ -2908,7 +3000,8 @@ estimate_conditional_mean <- function(DT,
     resid = if (isTRUE(return_residual)) out_resid else NULL,
     x_names = x_names,
     x_info = X_info,
-    level = level_info
+    level = level_info,
+    iteration = iteration
   )
 }
 
@@ -2970,7 +3063,7 @@ make_X_residualized_from_FE <- function(DT,
                                         by = NULL,
                                         weight = NULL,
                                         fixest_opts = list(),
-                                        features = c("nuisance", "raw", "residualized", "both")) {
+                                        features = c("nuisance", "raw", "residualized", "both", "levels")) {
   stopifnot(data.table::is.data.table(DT))
   features <- match.arg(features)
 
@@ -3111,7 +3204,15 @@ make_X_residualized_from_FE <- function(DT,
         fe_absorbs(DT, raw_names[jj], out_j, ii, fe_expr, weight, fixest_opts)
       }, logical(1L))
       absorbed <- all(in_group)
-      if (absorbed) {
+      if (features == "levels") {
+        ## The residual only served to find absorbed columns; the nuisance forest of
+        ## `FE.method = "iterate"` takes the column as it is.
+        for (cc in intersect(unique(c(out_j, po$resid)), names(DT))) data.table::set(DT, j = cc, value = NULL)
+        if (!absorbed) {
+          x_names <- c(x_names, raw_names[jj])
+          x_labels <- c(x_labels, clean_names[jj])
+        }
+      } else if (absorbed) {
         DT[, (out_j) := NULL]
       } else {
         if (any(in_group)) data.table::set(DT, i = unlist(groups[in_group]), j = out_j, value = 0)

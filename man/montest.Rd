@@ -79,7 +79,9 @@ montest(
   Qparameters = list(),
   Cparameters = list(),
   Sparameters = list(),
-  Zlevel = NULL
+  Zlevel = NULL,
+  FE.method = c("demean", "iterate"),
+  FE.rounds = 5L
 )
 }
 \arguments{
@@ -262,7 +264,7 @@ binarize D outside \code{montest()} for that. With \code{block}, D and Y may not
 \item{Y.res}{Logical; if \code{TRUE}, outcomes are residualized from X before tests that use
 outcome on the right hand side \code{MW,AHS}.}
 
-\item{C.features}{With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the nuisances of Z, Q and the score variance use residualized covariates in every case. Without fixed effects the three are the same.}
+\item{C.features}{With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the score-variance model uses residualized covariates in every case, and the nuisances of Z and Q do under \code{FE.method = "demean"} (see there). Without fixed effects the three are the same.}
 
 \item{testtype}{Character string selecting the subset-search routine. Must be
 \code{"forest"} or \code{"CART"}. Default: Forest.}
@@ -356,7 +358,7 @@ multivalued Z rather than cut-and-stack. Only meaningful for \code{"simple"} and
 \code{"MW"} always use the binarized representation, so \code{linearZ = TRUE} is disallowed in combination
 with them. Downgraded to FALSE with a warning if Z is binary in the data.}
 
-\item{target}{a scalar equal to either "all" (default) or "overlap" to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
+\item{target}{\code{NULL} (default: \code{"overlap"} when \code{parametric = TRUE}, \code{"all"} otherwise), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
 Applies to \code{"simple"}, \code{"KR"}, \code{"AHS"} and \code{"MW"} (for \code{"MW"}, whose scores are inverse probability weighted contrasts, \code{"overlap"} weights each row by \eqn{e(1-e)} with \eqn{e} the estimated instrument propensity; see \code{doubly.robust}), across both instrument representations (binary or
 continuous). These are genuinely different estimands whenever the underlying effect is heterogeneous in X: each row's score has conditional expectation equal to the *local* effect at that row's X, so
 \code{"all"} targets the plain (unweighted) average of those local effects, while \code{"overlap"} targets their variance-weighted average. When \code{doubly.robust=TRUE}, \code{target} changes only the
@@ -444,6 +446,7 @@ routine. See Details.}
 
 \item{parametric}{A boolean indicating whether nuisances should be estimated using the parametric functional form specified or using semiparametric methods (the default). In the latter case,
 all fixed effects are residualized as specified in the FE part of the formula, while the functional form in the main part of the formula is ignored and determined by the corresponding regression forests for the nuisance parameters.
+Fixed effects are currently not supported with \code{parametric=FALSE}: a formula with a fixed-effect part is an error, since the test can then over-reject badly. Use \code{parametric=TRUE}.
 \code{parametric} governs the conditional-mean nuisances (\code{Z}, \code{Q}, \code{Y}) only; the variance nuisances
 (\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are always forest-based.
 Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
@@ -470,6 +473,25 @@ cells have several rows (it is never set automatically). All other models (outco
 causal forests), the scores, tests and overlap diagnostics use the rows. Under \code{parametric = TRUE} only a
 forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
 number given unequal weights, rows per cell and the share of each variable's variation that is within cells.}
+
+\item{FE.method}{Since fixed effects currently require \code{parametric = TRUE}, this affects a supported call only
+through a forest variance model (\code{target = "all"} or \code{doubly.robust = TRUE}). With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
+and the outcome residual combine the covariates with the fixed effects. \code{"demean"} (default): the target
+and the covariates are residualized on the fixed effects and a forest is fitted to the residuals. This is exact
+only if the target is linear in the covariates (or the fixed effects do not move their distribution), since a
+nonlinear function of the covariates is not a function of the residualized covariates. \code{"iterate"}: a model
+\eqn{m(X)} plus additive effects, where the forest takes the covariates as they are: the effects are fitted to
+the target, then \code{FE.rounds} times the forest to the target minus the effects and the effects again to the
+target minus the forest prediction. Covariates that the fixed effects absorb, and terms built from fixed-effect
+variables only, are left out, as under \code{"demean"}. The conditional variance of a binary instrument is not
+additive even if its mean is, so that model remains an approximation. The score-variance model behind
+\code{priority}, the causal forests and the search are unaffected. Needs fixed effects, covariates and a forest
+nuisance (under \code{parametric = TRUE} only a forest variance model is affected); otherwise there is a warning.
+Each affected model fits \code{FE.rounds} forests instead of one. \code{$fe.iteration} gives, for each of
+them, the number of rounds and the change in the fitted values in the last round (root weighted mean square,
+relative to the standard deviation of the residual; part of it is the forest's own randomness).}
+
+\item{FE.rounds}{Number of rounds under \code{FE.method = "iterate"}, default 5.}
 }
 \value{
 A named list:

@@ -27,6 +27,7 @@ data <- fct_datasim(setup = "A", n = 3000, J = 1, K = 1)
 
 # fml is a fixest-style formula: Y ~ X | FE | D ~ Z
 # (the FE part is optional and can be omitted)
+# (fixed effects currently require parametric = TRUE)
 fml <- Y ~ Xvar1 + Xvar2 + Xvar3 | D ~ Z
 
 # Simple monotonicity test

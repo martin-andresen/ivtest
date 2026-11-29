@@ -25,12 +25,13 @@
 #'   can go negative and misspecification enters the score through a denominator); any fixed
 #'   effects are still partialled out linearly (\code{feols}) before the forest.
 #' @param fml.C Optional: A one-sided formula for the covariates of the causal forest and the subgroup search. Defaults to the X part of the general formula in fml. With fixed effects, see \code{C.features} for how they enter the search.
-#' @param C.features With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the nuisances of Z, Q and the score variance use residualized covariates in every case. Without fixed effects the three are the same.
+#' @param C.features With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the score-variance model uses residualized covariates in every case, and the nuisances of Z and Q do under \code{FE.method = "demean"} (see there). Without fixed effects the three are the same.
 #' @param fml.varS Optional: A one-sided formula for the covariates of the score-variance model used when \code{priority = TRUE}. Defaults to \code{fml.C}.
 #' @param fml.Q Optional: A one-sided formula used for the nuisance of the pseudo-outcome. Defaults to the same as the the general formula in fml
 #' The formula may be one-sided and omit Y if testing only the simple first stage condition. Note that the exact functional form does not matter in the default case when \code{parametric=FALSE} because the command uses semiparametric methods.
 #' @param parametric A boolean indicating whether nuisances should be estimated using the parametric functional form specified or using semiparametric methods (the default). In the latter case,
 #' all fixed effects are residualized as specified in the FE part of the formula, while the functional form in the main part of the formula is ignored and determined by the corresponding regression forests for the nuisance parameters.
+#' Fixed effects are currently not supported with \code{parametric=FALSE}: a formula with a fixed-effect part is an error, since the test can then over-reject badly. Use \code{parametric=TRUE}.
 #' \code{parametric} governs the conditional-mean nuisances (\code{Z}, \code{Q}, \code{Y}) only; the variance nuisances
 #' (\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are always forest-based.
 #' Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
@@ -38,7 +39,7 @@
 #' @param condition Character vector selecting which tests to run. Allowed values are any combination of
 #'   \code{"simple"}, \code{"KR"} (Kwon-Roth conditions), \code{"MW"} (Mourifie and Wan), \code{"AHS"} (Andresen-Huber-Sloczynski), or \code{"all"}.
 #'   If \code{Y} is omitted from the formula, only \code{"simple"} is allowed.
-#' @param target a scalar equal to either "all" (default) or "overlap" to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
+#' @param target \code{NULL} (default: \code{"overlap"} when \code{parametric = TRUE}, \code{"all"} otherwise), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
 #'   Applies to \code{"simple"}, \code{"KR"}, \code{"AHS"} and \code{"MW"} (for \code{"MW"}, whose scores are inverse probability weighted contrasts, \code{"overlap"} weights each row by \eqn{e(1-e)} with \eqn{e} the estimated instrument propensity; see \code{doubly.robust}), across both instrument representations (binary or
 #'   continuous). These are genuinely different estimands whenever the underlying effect is heterogeneous in X: each row's score has conditional expectation equal to the *local* effect at that row's X, so
 #'   \code{"all"} targets the plain (unweighted) average of those local effects, while \code{"overlap"} targets their variance-weighted average. When \code{doubly.robust=TRUE}, \code{target} changes only the
@@ -206,6 +207,23 @@
 #'   causal forests), the scores, tests and overlap diagnostics use the rows. Under \code{parametric = TRUE} only a
 #'   forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
 #'   number given unequal weights, rows per cell and the share of each variable's variation that is within cells.
+#' @param FE.method Since fixed effects currently require \code{parametric = TRUE}, this affects a supported call only
+#'   through a forest variance model (\code{target = "all"} or \code{doubly.robust = TRUE}). With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
+#'   and the outcome residual combine the covariates with the fixed effects. \code{"demean"} (default): the target
+#'   and the covariates are residualized on the fixed effects and a forest is fitted to the residuals. This is exact
+#'   only if the target is linear in the covariates (or the fixed effects do not move their distribution), since a
+#'   nonlinear function of the covariates is not a function of the residualized covariates. \code{"iterate"}: a model
+#'   \eqn{m(X)} plus additive effects, where the forest takes the covariates as they are: the effects are fitted to
+#'   the target, then \code{FE.rounds} times the forest to the target minus the effects and the effects again to the
+#'   target minus the forest prediction. Covariates that the fixed effects absorb, and terms built from fixed-effect
+#'   variables only, are left out, as under \code{"demean"}. The conditional variance of a binary instrument is not
+#'   additive even if its mean is, so that model remains an approximation. The score-variance model behind
+#'   \code{priority}, the causal forests and the search are unaffected. Needs fixed effects, covariates and a forest
+#'   nuisance (under \code{parametric = TRUE} only a forest variance model is affected); otherwise there is a warning.
+#'   Each affected model fits \code{FE.rounds} forests instead of one. \code{$fe.iteration} gives, for each of
+#'   them, the number of rounds and the change in the fitted values in the last round (root weighted mean square,
+#'   relative to the standard deviation of the residual; part of it is the forest's own randomness).
+#' @param FE.rounds Number of rounds under \code{FE.method = "iterate"}, default 5.
 #' @param Zcontrol Logical, default TRUE; used only with several instruments (\code{D ~ Z1 + Z2}). Each instrument
 #'   is then tested as a separate block of one stacked problem (the block label is the instrument name) with the
 #'   other instruments as additional covariates (in \code{fml}, \code{fml.Z}, \code{fml.Q}, \code{fml.C},
@@ -499,7 +517,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),
-                 Zlevel=NULL
+                 Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L
 ){
 
   ## Run the call once more under capture_log(), which records its output in the `log` element.
@@ -654,7 +672,9 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     Zlevel <- alias_name(Zlevel, alias_map)
   }
 
-  target <- if (is.null(target)) "all" else match.arg(target, c("all", "overlap"))
+  target <- if (is.null(target)) {
+    if (isTRUE(parametric)) "overlap" else "all"
+  } else match.arg(target, c("all", "overlap"))
 
   ## `doubly.robust`'s default depends on `parametric`: AIPW's orthogonality
   ## protection (robust to misspecification of *either* nuisance) matters
@@ -688,6 +708,13 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   if (is.null(X_expr_forest)) X_expr_forest <- X_expr_main
   FE_expr <- v$FE_expr
   has_FE <- !is.null(FE_expr)
+  ## Fixed effects with forest nuisances are blocked for now: the forests can miss nonlinear effects of the covariates
+  ## within the fixed effects, and the test then over-rejects. The code for the combination is kept; the undocumented
+  ## option `montest.allow_fe_nonparametric` runs it (tests and development).
+  if (has_FE && !isTRUE(parametric) && !isTRUE(getOption("montest.allow_fe_nonparametric"))) {
+    stop("Fixed effects are not supported with `parametric = FALSE` for now, since the test can over-reject badly. ",
+         "Use `parametric = TRUE`.", call. = FALSE)
+  }
 
   ## Whether the causal forest / subgroup search has covariates. Without them (and without
   ## MW/AHS, which use Y as a feature) the test reduces to the global estimates in each margin
@@ -799,6 +826,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
             is.finite(priority.floor), priority.floor > 0, priority.floor <= 1)
   priority.var <- match.arg(priority.var)
   C.features <- match.arg(C.features)
+  FE.method <- match.arg(FE.method)
+  if (!is.numeric(FE.rounds) || length(FE.rounds) != 1L || !is.finite(FE.rounds) || FE.rounds < 1 ||
+      FE.rounds != round(FE.rounds)) {
+    stop("Argument FE.rounds must be a positive integer.", call. = FALSE)
+  }
   pvalue <- match.arg(pvalue)
   stopifnot(is.numeric(minvar), length(minvar) == 1L, is.finite(minvar), minvar >= 0, minvar < 1)
   overlap.check <- match.arg(overlap.check)
@@ -1819,15 +1851,25 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   forest_has_raw <- !is.null(X_forest_info) &&
     isTRUE(X_forest_info$n_raw > 0L)
 
+  ## Under FE.method = "iterate" the nuisance forests take X as it is, so the search's columns are not reused.
+  fe_iterate <- FE.method == "iterate" && has_FE
+  fe_log <- list()
+  note_iteration <- function(info, label) {
+    if (!is.null(info$iteration)) {
+      fe_log[[length(fe_log) + 1L]] <<- data.table::data.table(nuisance = label, info$iteration)
+    }
+    invisible(NULL)
+  }
+
   X_names_reuse_for_Z <- if (
-    !isTRUE(parametric) &&
+    !isTRUE(parametric) && !fe_iterate &&
       !forest_has_raw &&
       identical(X_expr_Z, X_expr_forest) &&
       identical(Rparameters, Zparameters)
   ) X_forest_info$x_names else NULL
 
   X_names_reuse_for_Q <- if (
-    !isTRUE(parametric) &&
+    !isTRUE(parametric) && !fe_iterate &&
       !forest_has_raw &&
       identical(X_expr_Q, X_expr_forest) &&
       identical(Rparameters, Qparameters)
@@ -1897,8 +1939,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     return_residual = FALSE,
     partial_out_y_fe = TRUE,
     progress_title = if (length(margins) > 0L) step_bar(lbl_Z, always = TRUE),
-    level = if (!is.null(Zlevel)) "zcell__"
+    level = if (!is.null(Zlevel)) "zcell__",
+    fe_method = FE.method,
+    fe_rounds = FE.rounds
   )
+  note_iteration(Z_hat_info, "instrument")
   if (!is.null(rows_est)) copy_from_ref(zhat)
   v_level <- NULL
 
@@ -2029,7 +2074,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
     ## Restricted to continuous-representation rows: binary rows never need
     ## a fitted model here (see comment block above).
-    v_level <- estimate_conditional_mean(
+    v_info <- estimate_conditional_mean(
       DT = data,
       y_name = z_resid_sq,
       x_expr = X_expr_varZ,
@@ -2052,8 +2097,12 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       partial_out_y_fe = TRUE,
       i = if (is.null(rows_est)) which(data$z_use_linear_score) else intersect(rows_est, which(data$z_use_linear_score)),
       progress_title = if (length(margins) > 0L) step_bar(paste0(lbl_Z, " (variance)"), always = TRUE),
-      level = if (!is.null(Zlevel)) "zcell__"
-    )$level
+      level = if (!is.null(Zlevel)) "zcell__",
+      fe_method = FE.method,
+      fe_rounds = FE.rounds
+    )
+    v_level <- v_info$level
+    note_iteration(v_info, "instrument variance")
     if (!is.null(rows_est)) copy_from_ref(zvarhat)
   }
 
@@ -2127,8 +2176,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
         x_prefix = "__xy",
         keep_x = FALSE,
         return_residual = TRUE,
-        partial_out_y_fe = TRUE
+        partial_out_y_fe = TRUE,
+        fe_method = FE.method,
+        fe_rounds = FE.rounds
       )
+      note_iteration(Y_res_info, paste("outcome", restore_aliases(Y[k], alias_map)))
 
       ## Optional cleanup: keep Y.res, drop nuisance fitted value.
       data[, (yhat) := NULL]
@@ -3268,8 +3320,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       return_residual = FALSE,
       partial_out_y_fe = TRUE,
       i = i_base,
-      progress_title = step_bar(lbl_Q)
+      progress_title = step_bar(lbl_Q),
+      fe_method = FE.method,
+      fe_rounds = FE.rounds
     )
+    note_iteration(Q_hat_base, "Q")
   }
 
   if (length(i_yres)) {
@@ -3309,8 +3364,15 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       return_residual = FALSE,
       partial_out_y_fe = TRUE,
       i = i_yres,
-      progress_title = step_bar(lbl_Q)
+      progress_title = step_bar(lbl_Q),
+      fe_method = FE.method,
+      fe_rounds = FE.rounds
     )
+    note_iteration(Q_hat_yres, "Q (AHS)")
+  }
+  if (FE.method == "iterate" && !length(fe_log)) {
+    warning("`FE.method = \"iterate\"` had no effect: it needs fixed effects, covariates that they do not absorb ",
+            "and a forest nuisance (under `parametric = TRUE` only a forest variance model is affected).", call. = FALSE)
   }
 
   ## Check for usable (residual) variation in Q
@@ -4082,6 +4144,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       residual_share = if (length(ovl$rho)) data.table::rbindlist(ovl$rho, use.names = TRUE, fill = TRUE) else NULL,
       check = overlap.check,
       level = level_out),
+    fe.iteration = if (length(fe_log)) data.table::rbindlist(fe_log) else NULL,
     margins = margin_index[, setdiff(names(margin_index), "Avals"), with = FALSE],
     Ylookup = Ylookup,
     binning = c(if (need_binarized_Z) list(Z = bin_info(spec_Z)),

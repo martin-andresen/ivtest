@@ -206,9 +206,9 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
   make_bins <- function(kr) {
     sT <- if (is.null(spec_T)) spec_D1 else spec_T
     sW <- if (!is.null(spec_W)) spec_W else if (kr) sT else list(type = "none")
-    list(d1 = bin_vec(data[[D1]], spec_D1, wcol()),
-         d2t = bin_vec(data[[D2]], sT, wcol()),
-         d2w = bin_vec(data[[D2]], sW, wcol()))
+    list(d1 = bin_vec(data[[D1]], spec_D1, wcol(), D1),
+         d2t = bin_vec(data[[D2]], sT, wcol(), D2),
+         d2w = bin_vec(data[[D2]], sW, wcol(), D2))
   }
 
   fits <- list()
@@ -224,7 +224,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       data.table::set(dat_c, j = D2, value = bv$d2w)
       ## D1 and D2 are binned above and, for the KR conditions, Y here, so montest() must not bin again.
       if (kr && grepl("Y$", cond)) {
-        for (v in Y) data.table::set(dat_c, j = v, value = bin_vec(dat_c[[v]], spec_Y, wcol()))
+        for (v in Y) data.table::set(dat_c, j = v, value = bin_vec(dat_c[[v]], spec_Y, wcol(), v))
       }
       dots_c$Dcut <- "none"
       if (kr) dots_c$Ycut <- "none"
@@ -244,7 +244,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       bv <- make_bins(TRUE)
       d1v <- recode01(bv$d1); d2tv <- recode01(bv$d2t); d2wv <- recode01(bv$d2w)
       ybins <- paste0(Y, ".seqbin__")
-      for (k in seq_along(Y)) data.table::set(dat, j = ybins[k], value = bin_vec(dat[[Y[k]]], spec_Y, wcol()))
+      for (k in seq_along(Y)) data.table::set(dat, j = ybins[k], value = bin_vec(dat[[Y[k]]], spec_Y, wcol(), Y[k]))
       ylab <- do.call(paste, c(lapply(seq_along(Y), function(k) paste0(Y[k], "=", dat[[ybins[k]]])), sep = ","))
       ## Columns are assigned with set()/[[ ]] rather than inside `[`, where a user column
       ## called e.g. D1 or ylab would hide the local variable of that name.
@@ -309,7 +309,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       data.table::set(dat, j = D1, value = recode01(dat[[D1]]))
       data.table::set(dat, j = D2, value = recode01(dat[[D2]]))
       ybins <- paste0(Y, ".seqbin__")
-      for (k in seq_along(Y)) data.table::set(dat, j = ybins[k], value = bin_vec(dat[[Y[k]]], spec_Y, wcol()))
+      for (k in seq_along(Y)) data.table::set(dat, j = ybins[k], value = bin_vec(dat[[Y[k]]], spec_Y, wcol(), Y[k]))
       ylab <- do.call(paste, c(lapply(seq_along(Y), function(k) paste0(Y[k], "=", dat[[ybins[k]]])), sep = ","))
       lab <- paste0("(", D2, "=", dat[[D2]], ",", ylab, ")")
       lab_levels <- unique(lab)

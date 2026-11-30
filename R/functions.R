@@ -7471,12 +7471,19 @@ test_one_sided_noncompliance <- function(
 }
 #####binarize var #######
 
+## Discretize `var` into `ngroups` bins coded 0, 1, ...; a variable with at most `ngroups` distinct values is left as
+## it is. "equisized": left-open, right-closed bins at the (weighted) 1/ngroups, ... quantiles. When a value is so
+## common that quantiles coincide and fewer than `ngroups` bins remain, a cut is added just below every value holding
+## at least 1/ngroups of the (weighted) sample, so that such a value is not lumped with the values below it (without
+## this, a mass point at the maximum gives a single bin). "equidistant": equal-width bins. In both, empty bins are
+## dropped and the codes renumbered, and a number of bins other than `ngroups` gives a warning naming `label`.
 binarize_var <- function(data,
                          var,
                          ngroups,
                          gridtype = c("equisized", "equidistant"),
                          wvar = NA_character_,
-                         newvar = NULL) {
+                         newvar = NULL,
+                         label = var) {
 
   gridtype <- match.arg(gridtype)
 
@@ -7494,18 +7501,24 @@ binarize_var <- function(data,
   # decide output variable
   outvar <- if (is.null(newvar)) var else newvar
 
-  vals_nonmiss <- dt[[var]][!is.na(dt[[var]])]
+  x <- dt[[var]]
+  vals_nonmiss <- x[!is.na(x)]
 
   if (length(unique(vals_nonmiss)) <= ngroups) {
     if (!identical(outvar, var)) {
-      data.table::set(dt, j = outvar, value = dt[[var]])
+      data.table::set(dt, j = outvar, value = x)
     }
     return(dt)
   }
 
+  w <- if (is.na(wvar)) NULL else dt[[wvar]]
+  renumber <- function(b) match(b, sort(unique(b[!is.na(b)]))) - 1L
+  n_bins <- function(b) length(unique(b[!is.na(b)]))
+  heavy_share <- NULL
+
   if (gridtype == "equidistant") {
 
-    rng <- range(dt[[var]], na.rm = TRUE)
+    rng <- range(x, na.rm = TRUE)
 
     breaks <- seq(
       from = rng[1] - 0.001,
@@ -7513,28 +7526,63 @@ binarize_var <- function(data,
       length.out = ngroups + 1
     )
 
-    bins <- as.integer(cut(dt[[var]], breaks = breaks)) - 1L
+    bins <- renumber(as.integer(cut(x, breaks = breaks)))
 
   } else {
 
-    w <- if (is.na(wvar)) NULL else dt[[wvar]]
-
-    inner_breaks <- unique(
+    cuts <- unique(
       weighted_quantile(
-        x     = dt[[var]],
+        x     = x,
         w     = w,
         probs = (1:(ngroups - 1)) / ngroups
       )
     )
+    code <- function(cc) renumber(findInterval(x, cc, left.open = TRUE))
+    bins <- code(cuts)
 
-    breaks <- c(-Inf, inner_breaks, Inf)
+    if (n_bins(bins) < ngroups) {
+      keep <- !is.na(x) & (if (is.null(w)) TRUE else is.finite(w))
+      sh <- data.table::data.table(v = x[keep], w = if (is.null(w)) 1 else as.numeric(w[keep]))[
+        , .(s = sum(w)), keyby = v]
+      sh[, s := s / sum(s)]
+      heavy <- which(sh$s >= 1 / ngroups)
+      if (length(heavy)) {
+        bins <- code(sort(unique(c(cuts, sh$v[heavy[heavy > 1L] - 1L]))))
+        top <- which.max(sh$s)
+        heavy_share <- list(value = sh$v[top], share = sh$s[top])
+      }
+    }
+  }
 
-    bins <- as.integer(cut(dt[[var]], breaks = breaks)) - 1L
+  if (n_bins(bins) != ngroups) {
+    keep <- !is.na(bins)
+    tab <- data.table::data.table(b = bins[keep], v = x[keep], w = if (is.null(w)) 1 else as.numeric(w[keep]))[
+      , .(from = min(v), to = max(v), s = sum(w, na.rm = TRUE)), keyby = b]
+    tab[, s := s / sum(s)]
+    why <- if (gridtype == "equidistant") {
+      "the other equal-width bins are empty"
+    } else if (!is.null(heavy_share)) {
+      sprintf("%.1f%% of the %ssample has `%s` = %s", 100 * heavy_share$share, if (is.null(w)) "" else "weighted ",
+              label, format(signif(heavy_share$value, 6)))
+    } else {
+      "of ties"
+    }
+    txt <- paste0(bin_intervals(tab$from, tab$to), " (", sprintf("%.1f%%", 100 * tab$s), ")")
+    warning(sprintf("`%s`: \"%s:%d\" gives %d bin%s instead of %d, since %s. Bins (observed range, %sshare): %s.",
+                    label, gridtype, as.integer(ngroups), nrow(tab), if (nrow(tab) == 1L) "" else "s",
+                    as.integer(ngroups), why, if (is.null(w)) "" else "weighted ",
+                    paste(paste0(tab$b, " = ", txt), collapse = "; ")), call. = FALSE)
   }
 
   data.table::set(dt, j = outvar, value = bins)
 
   dt
+}
+
+## "[from, to]" (or the single value) of each bin.
+bin_intervals <- function(from, to) {
+  f <- function(v) vapply(v, function(u) format(signif(u, 6)), character(1L))
+  ifelse(from == to, f(from), paste0("[", f(from), ", ", f(to), "]"))
 }
 #####binning specs (Zcut, Dcut, Ycut, D1cut, D2cut, D2Tcut) #######
 
@@ -7588,8 +7636,9 @@ resolve_bin_spec <- function(cut, subsets, gridtype, subsets_given, gridtype_giv
 }
 
 ## Apply a spec to a vector. Counts use binarize_var (no change if x has at most n distinct values),
-## cuts use findInterval with left-open bins (always coded 0, 1, ...), "none" returns x.
-bin_vec <- function(x, spec, w = NULL) {
+## cuts use findInterval with left-open bins (always coded 0, 1, ...), "none" returns x. `label` names the variable
+## in binarize_var()'s warnings.
+bin_vec <- function(x, spec, w = NULL, label = "x") {
   switch(spec$type,
          none = x,
          cuts = findInterval(x, spec$cuts, left.open = TRUE),
@@ -7597,7 +7646,8 @@ bin_vec <- function(x, spec, w = NULL) {
            tmp <- data.table::data.table(v = x)
            if (!is.null(w)) data.table::set(tmp, j = "w", value = w)
            binarize_var(tmp, "v", ngroups = spec$n, gridtype = spec$grid,
-                        wvar = if (is.null(w)) NA_character_ else "w", newvar = "b")[["b"]]
+                        wvar = if (is.null(w)) NA_character_ else "w", newvar = "b",
+                        label = sub("^\\.mt_", "", label))[["b"]]
          })
 }
 
@@ -7611,17 +7661,23 @@ bin_col <- function(data, var, spec, wvar, newvar, arg, max_none = 100L) {
            ". Use e.g. `", arg, " = \"equisized:4\"` or cut points.", call. = FALSE)
     }
   }
-  v <- bin_vec(data[[var]], spec, if (is.na(wvar)) NULL else data[[wvar]])
+  v <- bin_vec(data[[var]], spec, if (is.na(wvar)) NULL else data[[wvar]], label = var)
   dt <- data.table::copy(data)
   data.table::set(dt, j = newvar, value = v)
   dt
 }
 
-## What montest() reports in `$binning` for one variable: the spec as text and, for cuts, the intervals.
-bin_info <- function(spec) {
+## What montest() reports in `$binning` for one variable: the spec as text and the intervals the codes stand for,
+## for cuts those of the cut points and for a count, given the values `x` and their codes `b`, the observed range of
+## each bin (NULL when the count left the values as they are).
+bin_info <- function(spec, x = NULL, b = NULL) {
   switch(spec$type,
          none = list(spec = "none", intervals = NULL),
-         count = list(spec = paste0(spec$grid, ":", spec$n), intervals = NULL),
+         count = list(spec = paste0(spec$grid, ":", spec$n), intervals = if (!is.null(x) && !is.null(b) &&
+           data.table::uniqueN(x, na.rm = TRUE) > spec$n) {
+           tab <- data.table::data.table(b = b, v = x)[!is.na(b), .(from = min(v), to = max(v)), keyby = b]
+           bin_intervals(tab$from, tab$to)
+         }),
          cuts = {
            ct <- spec$cuts
            list(spec = paste0("cuts: ", paste(ct, collapse = ", ")),
@@ -8006,6 +8062,7 @@ check_redundant_instruments <- function(codes, Z, max_levels = 100L, min_cell = 
 stack_instruments <- function(data, Z, control, specs, weight, cluster, linear = FALSE) {
   k <- length(Z)
   wv <- if (is.null(weight)) NA_character_ else weight
+  binfo <- vector("list", k)
   codes <- lapply(seq_len(k), function(j) {
     if (linear) {
       x <- data[[Z[j]]]
@@ -8017,6 +8074,7 @@ stack_instruments <- function(data, Z, control, specs, weight, cluster, linear =
     }
     tmp <- data[, unique(c(Z[j], weight)), with = FALSE]
     b <- bin_col(tmp, Z[j], specs[[j]], wv, "..zb", "Zcut")[["..zb"]]
+    binfo[[j]] <<- bin_info(specs[[j]], data[[Z[j]]], b)
     r <- sort(unique(b[!is.na(b)]))
     match(b, r) - 1L
   })
@@ -8044,5 +8102,5 @@ stack_instruments <- function(data, Z, control, specs, weight, cluster, linear =
     d
   })
   list(data = data.table::rbindlist(parts, use.names = TRUE), cluster = cluster, ctrl = ctrl,
-       binning = if (!linear) stats::setNames(lapply(specs, bin_info), Z))
+       binning = if (!linear) stats::setNames(binfo, Z))
 }

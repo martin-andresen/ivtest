@@ -202,7 +202,11 @@
 #'   \code{"equidistant:K"} (K equal-width bins), or a strictly increasing numeric vector of cut points giving
 #'   left-open, right-closed bins, so \code{Dcut = 0} codes D as 0 | above 0 and \code{c(0, 1)} as 0 | 1 | above 1.
 #'   A count is a no-op for a variable with at most K distinct values (the values stay as they are); cut points always
-#'   recode to 0, 1, .... Only \code{"equisized:K"} uses the weights. The bins and their intervals are returned in
+#'   recode to 0, 1, .... A count can give another number of bins than K, with a warning that lists them: when one value
+#'   is so common that quantiles coincide, \code{"equisized:K"} adds a cut just below every value holding at least 1/K
+#'   of the (weighted) sample, so that it gets a bin apart from the values below it (e.g. with 94 percent zeros and the
+#'   rest positive, the bins are 0 and above 0); empty bins are dropped and the codes renumbered. A bin may be small.
+#'   Only \code{"equisized:K"} uses the weights. The bins and their intervals are returned in
 #'   \code{$binning}. Binning a treatment or instrument changes what the assumptions refer to (they are then stated for
 #'   the binned variable). Conditions that need a binary treatment (\code{"AHS"}) or restrict a multivalued one still
 #'   check the variable before binning, so cutting a three-valued D to two values does not make \code{"AHS"} run:
@@ -463,7 +467,8 @@
 #'   \item{\code{margins}}{A Matrix of margins of condition, zmargin, dval, yval, equation that characterizes the cells used for testing.}
 #'   \item{\code{version}}{The montest code that produced the result, see \code{\link{montest_version}}.}
 #'   \item{\code{binning}}{For each binned variable (\code{Z}, \code{D}, and \code{Y} for \code{"KR"}), a list with the
-#'     spec used and, for cut points, the intervals that the codes 0, 1, ... stand for.}
+#'     spec used and the intervals that the codes 0, 1, ... stand for: those of the cut points, or, for a count that
+#'     recoded the variable, the observed range of each bin (with several outcomes, a list with one entry per outcome).}
 #'   \item{\code{global}}{Global mean test statistics over the same stratification.}
 #'   \item{\code{joint}}{Only with several instruments, \code{condition = "simple"}, no search (no covariates in
 #'     \code{fml.C} and nothing selected over), binary or linear D and Z and instruments not pooled; otherwise absent.
@@ -1584,6 +1589,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     ##bin treatment
     data <- bin_col(data, D, spec_D, wvar, paste0(D,".bin"), "Dcut")
     Dbincol=paste0(D,".bin")
+    binning_D <- bin_info(spec_D, data[[D]], data[[Dbincol]])
     ## A two-valued D coded other than 0/1 (e.g. 1/2, or c(-1, 1)) is recoded
     ## to {0, 1} preserving order: the Q construction and the one-sided
     ## screen assume a binary bin column is coded 0/1 (D_is_binary__ below).
@@ -1600,6 +1606,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     ##bin instrument
     data <- bin_col(data, Z, spec_Z, wvar, paste0(Z,".bin"), "Zcut")
     Zbincol=paste0(Z,".bin")
+    binning_Z <- bin_info(spec_Z, data[[Z]], data[[Zbincol]])
     ## Same as for D: recode a two-valued Z to {0, 1}, preserving order. The
     ## binary-Z branch below copies Z.bin into Z, and the MW scores and the
     ## propensity fit assume 0/1.
@@ -1620,6 +1627,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     for (k in seq_along(Y)) {
       data <- bin_col(data, Y[k], spec_Y, wvar, Ybincols[k], "Ycut")
     }
+    ## With several outcomes the intervals are a list with one entry per outcome.
+    binning_Y <- lapply(seq_along(Y), function(k) bin_info(spec_Y, data[[Y[k]]], data[[Ybincols[k]]]))
+    binning_Y <- if (length(Y) == 1L) binning_Y[[1L]] else
+      list(spec = binning_Y[[1L]]$spec, intervals = if (spec_Y$type == "cuts") binning_Y[[1L]]$intervals else
+        stats::setNames(lapply(binning_Y, `[[`, "intervals"), sub("^\\.mt_", "", Y)))
 
     if (length(Y) == 1L) {
       Ybincol <- Ybincols
@@ -4211,9 +4223,9 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     fe.iteration = if (length(fe_log)) data.table::rbindlist(fe_log) else NULL,
     margins = margin_index[, setdiff(names(margin_index), "Avals"), with = FALSE],
     Ylookup = Ylookup,
-    binning = c(if (need_binarized_Z) list(Z = bin_info(spec_Z)),
-                if (need_binarized_D) list(D = bin_info(spec_D)),
-                if ("KR" %in% condition) list(Y = bin_info(spec_Y)))
+    binning = c(if (need_binarized_Z) list(Z = binning_Z),
+                if (need_binarized_D) list(D = binning_D),
+                if ("KR" %in% condition) list(Y = binning_Y))
   ))
   return(out)
 }

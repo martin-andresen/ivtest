@@ -369,7 +369,7 @@ multivalued Z rather than cut-and-stack. Only meaningful for \code{"simple"} and
 \code{"MW"} always use the binarized representation, so \code{linearZ = TRUE} is disallowed in combination
 with them. Downgraded to FALSE with a warning if Z is binary in the data.}
 
-\item{target}{\code{NULL} (default: \code{"overlap"} when \code{parametric = TRUE}, \code{"all"} otherwise), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
+\item{target}{\code{NULL} (default: \code{"all"} with \code{doubly.robust = TRUE}, \code{"overlap"} with \code{doubly.robust = FALSE}; so, at the default of \code{doubly.robust}, \code{"all"} with \code{parametric = FALSE} and \code{"overlap"} with \code{parametric = TRUE}), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
 Applies to \code{"simple"}, \code{"KR"}, \code{"AHS"} and \code{"MW"} (for \code{"MW"}, whose scores are inverse probability weighted contrasts, \code{"overlap"} weights each row by \eqn{e(1-e)} with \eqn{e} the estimated instrument propensity; see \code{doubly.robust}), across both instrument representations (binary or
 continuous). These are genuinely different estimands whenever the underlying effect is heterogeneous in X: each row's score has conditional expectation equal to the *local* effect at that row's X, so
 \code{"all"} targets the plain (unweighted) average of those local effects, while \code{"overlap"} targets their variance-weighted average. When \code{doubly.robust=TRUE}, \code{target} changes only the
@@ -389,8 +389,9 @@ when nuisances are flexibly/ML-estimated (\code{parametric = FALSE}) -- under \c
 functional form is trusted by construction, so AIPW buys comparatively little while still adding a second nuisance
 function's estimation noise, hence the conditional default above. Passing \code{doubly.robust} explicitly always
 overrides this regardless of \code{parametric}; see \code{target} for how the two interact when \code{doubly.robust=FALSE}.
-Applies to \code{"simple"}, \code{"KR"}, and \code{"AHS"}; has no effect on
-\code{"MW"}, which does not use this scoring machinery.}
+Applies to \code{"simple"}, \code{"KR"}, and \code{"AHS"}. \code{"MW"} does not use this scoring machinery (its
+scores are inverse probability weighted), and passing \code{doubly.robust = TRUE} with it is an error. Its value,
+including the default taken from \code{parametric}, still sets the default of \code{target}.}
 
 \item{local}{Removed; supplying it is an error. Whether the sample is split and the subgroup search is run is now
 inferred. The search (causal forest plus \code{forest_test}/CART) runs whenever the forest covariates (the X part of

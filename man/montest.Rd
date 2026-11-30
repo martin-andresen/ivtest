@@ -447,6 +447,7 @@ routine. See Details.}
 \item{parametric}{A boolean indicating whether nuisances should be estimated using the parametric functional form specified or using semiparametric methods (the default). In the latter case,
 all fixed effects are residualized as specified in the FE part of the formula, while the functional form in the main part of the formula is ignored and determined by the corresponding regression forests for the nuisance parameters.
 Fixed effects are currently not supported with \code{parametric=FALSE}: a formula with a fixed-effect part is an error, since the test can then over-reject badly. Use \code{parametric=TRUE}.
+With fixed effects, \code{parametric=TRUE} in turn supports only \code{doubly.robust=FALSE} with \code{target="overlap"} (its defaults); \code{doubly.robust=TRUE} and \code{target="all"} are errors, since they need a forest model of the instrument's conditional variance with the fixed effects.
 \code{parametric} governs the conditional-mean nuisances (\code{Z}, \code{Q}, \code{Y}) only; the variance nuisances
 (\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are always forest-based.
 Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
@@ -474,8 +475,8 @@ causal forests), the scores, tests and overlap diagnostics use the rows. Under \
 forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
 number given unequal weights, rows per cell and the share of each variable's variation that is within cells.}
 
-\item{FE.method}{Since fixed effects currently require \code{parametric = TRUE}, this affects a supported call only
-through a forest variance model (\code{target = "all"} or \code{doubly.robust = TRUE}). With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
+\item{FE.method}{Currently without effect on any supported call: fixed effects require \code{parametric = TRUE} with
+\code{doubly.robust = FALSE} and \code{target = "overlap"}, which fit none of the models it governs. With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
 and the outcome residual combine the covariates with the fixed effects. \code{"demean"} (default): the target
 and the covariates are residualized on the fixed effects and a forest is fitted to the residuals. This is exact
 only if the target is linear in the covariates (or the fixed effects do not move their distribution), since a
@@ -627,6 +628,7 @@ but not every combination is equally well-justified statistically:
   only when the linear nuisance model is trusted to be well-specified with propensities safely bounded
   away from 0 and 1.
 }
+With fixed effects in \code{fml}, only the second combination is supported, with \code{target="overlap"}.
 }
 \examples{
 \dontrun{

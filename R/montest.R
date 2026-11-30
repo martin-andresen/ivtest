@@ -32,6 +32,7 @@
 #' @param parametric A boolean indicating whether nuisances should be estimated using the parametric functional form specified or using semiparametric methods (the default). In the latter case,
 #' all fixed effects are residualized as specified in the FE part of the formula, while the functional form in the main part of the formula is ignored and determined by the corresponding regression forests for the nuisance parameters.
 #' Fixed effects are currently not supported with \code{parametric=FALSE}: a formula with a fixed-effect part is an error, since the test can then over-reject badly. Use \code{parametric=TRUE}.
+#' With fixed effects, \code{parametric=TRUE} in turn supports only \code{doubly.robust=FALSE} with \code{target="overlap"} (its defaults); \code{doubly.robust=TRUE} and \code{target="all"} are errors, since they need a forest model of the instrument's conditional variance with the fixed effects.
 #' \code{parametric} governs the conditional-mean nuisances (\code{Z}, \code{Q}, \code{Y}) only; the variance nuisances
 #' (\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are always forest-based.
 #' Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
@@ -207,8 +208,8 @@
 #'   causal forests), the scores, tests and overlap diagnostics use the rows. Under \code{parametric = TRUE} only a
 #'   forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
 #'   number given unequal weights, rows per cell and the share of each variable's variation that is within cells.
-#' @param FE.method Since fixed effects currently require \code{parametric = TRUE}, this affects a supported call only
-#'   through a forest variance model (\code{target = "all"} or \code{doubly.robust = TRUE}). With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
+#' @param FE.method Currently without effect on any supported call: fixed effects require \code{parametric = TRUE} with
+#'   \code{doubly.robust = FALSE} and \code{target = "overlap"}, which fit none of the models it governs. With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
 #'   and the outcome residual combine the covariates with the fixed effects. \code{"demean"} (default): the target
 #'   and the covariates are residualized on the fixed effects and a forest is fitted to the residuals. This is exact
 #'   only if the target is linear in the covariates (or the fixed effects do not move their distribution), since a
@@ -438,6 +439,7 @@
 #'   only when the linear nuisance model is trusted to be well-specified with propensities safely bounded
 #'   away from 0 and 1.
 #' }
+#' With fixed effects in \code{fml}, only the second combination is supported, with \code{target="overlap"}.
 #'
 #'
 #' @return
@@ -714,6 +716,15 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   if (has_FE && !isTRUE(parametric) && !isTRUE(getOption("montest.allow_fe_nonparametric"))) {
     stop("Fixed effects are not supported with `parametric = FALSE` for now, since the test can over-reject badly. ",
          "Use `parametric = TRUE`.", call. = FALSE)
+  }
+  ## With fixed effects, `doubly.robust = TRUE` and `target = "all"` also need a forest model of the instrument's
+  ## conditional variance with the fixed effects, so only the singly-robust "overlap" score is allowed. The code is
+  ## kept; the undocumented option `montest.allow_fe_variance_forest` runs the others (tests and development).
+  if (has_FE && isTRUE(parametric) && (isTRUE(doubly.robust) || identical(target, "all")) &&
+      !isTRUE(getOption("montest.allow_fe_variance_forest"))) {
+    stop("With fixed effects, only `doubly.robust = FALSE` with `target = \"overlap\"` is supported for now ",
+         "(the defaults under `parametric = TRUE`): the alternatives need a forest model of the instrument's ",
+         "variance, which is not reliable with fixed effects.", call. = FALSE)
   }
 
   ## Whether the causal forest / subgroup search has covariates. Without them (and without
@@ -2237,17 +2248,12 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
     osmargins <- margins
 
-    ## Only KR is legitimately exempt here: it builds its margins from a
-    ## different, finer table (os_res$exact) that can still have non-trivial
-    ## rows even when os_res$threshold is entirely one-sided. MW builds its
-    ## margins directly from this same os_res$threshold table (see the MW
-    ## block below), so if this stop is skipped for MW and every threshold
-    ## cell is one-sided, MW's own idx_blocks ends up empty and the run
-    ## fails later with a confusing, unrelated error instead of this one.
+    ## KR and MW are exempt: under one-sided noncompliance some of their
+    ## inequalities remain informative (KR screens os_res$exact; MW drops only
+    ## the trivial equation, see the MW block below).
     if (
       nrow(os_res$threshold[one_sided == FALSE]) == 0 &&
-      !("KR" %in% condition) &&
-      !(J > 2L && "MW" %in% condition)
+      !any(c("KR", "MW") %in% condition)
     ) {
       stop(
         "One-sided noncompliance for all margins of Z and D - ",
@@ -2461,6 +2467,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
         tmp <- os_res$threshold[one_sided == FALSE]
 
+        ## Every cell trivially satisfied (only reachable next to KR or MW):
+        ## add no rows. Assigning `condition` to a table without columns
+        ## below would otherwise create one.
+        if (nrow(tmp) == 0L) return(NULL)
+
         keep <- intersect(c("zmargin", "dmargin", "block"), names(tmp))
         tmp <- tmp[, ..keep]
 
@@ -2570,7 +2581,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       idx_blocks[["MW"]] <- tmp
     } else {
 
-    tmp <- os_res$threshold[one_sided == FALSE]
+    ## All cells, including one-sided ones: there only one equation is trivial.
+    tmp <- os_res$threshold
 
     keep <- intersect(c("zmargin", "dmargin", "direction", "block"), names(tmp))
     tmp <- tmp[, ..keep]
@@ -2599,34 +2611,16 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       , dummy__ := NULL
     ]
 
-    if (nrow(os_res$threshold[one_sided == TRUE]) > 0L &&
-        "direction" %in% names(tmp)) {
-      tmp <- tmp[
-        !(
-          (direction == "Never-takers only"  & equation == 1L) |
-            (direction == "Always-takers only" & equation == 0L)
-        )
-      ]
-    }
-
-    if ("direction" %in% names(tmp)) {
-      tmp[, direction := NULL]
-    }
-
-    ## os_res$threshold[one_sided==FALSE] can be empty when every margin
-    ## exhibits one-sided noncompliance, even though the top-level "all
-    ## conditions trivially satisfied" stop above is skipped whenever KR is
-    ## also requested (KR has its own, finer-grained escape hatch via
-    ## os_res$exact that MW doesn't share). Catch that case explicitly here
-    ## instead of silently producing a 0-row MW block that turns into
-    ## NA-filled `condition` rows downstream via the margin_index join.
-    if (nrow(tmp) == 0L) {
-      stop(
-        "One-sided noncompliance for all margins of Z and D - ",
-        "condition = \"MW\" is trivially satisfied and there is nothing to test.",
-        call. = FALSE
+    ## Without always-takers (D = 0 whenever Z = 0) the D = 1 inequality
+    ## (equation 1) holds by construction; without never-takers the D = 0
+    ## inequality (equation 0) does. The other one remains testable.
+    tmp <- tmp[
+      !(
+        (direction == "Never-takers only"  & equation == 1L) |
+          (direction == "Always-takers only" & equation == 0L)
       )
-    }
+    ]
+    tmp[, direction := NULL]
 
     idx_blocks[["MW"]] <- tmp
     } ## end binary D
@@ -2769,10 +2763,12 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   # single non-trivial treatment margin (observed with Bergquist2020: all
   # interior thresholds one-sided, only the minimum D value survives).
   # Dropping it there would silently remove a column the rest of the function
-  # still assumes exists, instead of a harmless margin-dimension prune.
+  # still assumes exists, instead of a harmless margin-dimension prune. The
+  # same holds for `equation`, which the MW Q construction reads even when
+  # one-sided noncompliance leaves a single equation.
   drop_nonvarying_index_cols <- function(mi,
                                          always_keep = "condition",
-                                         exclude = c("Avals", "sum_hi", "sum_lo", "dval")) {
+                                         exclude = c("Avals", "sum_hi", "sum_lo", "dval", "equation")) {
     drop_cols <- setdiff(names(mi), c(always_keep, exclude))
 
     for (cc in drop_cols) {

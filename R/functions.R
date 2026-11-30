@@ -1622,6 +1622,8 @@ crossfit_hat <- function(DT,
   stopifnot(all(DT[[sample_name]] %in% c(1L, 2L)))
 
   mode <- match.arg(mode)
+  ## predict() has its own `num.threads` (default: every core), so it gets the forests' setting
+  n_threads <- forest_opts[["num.threads"]]
 
   if (!is.null(folds)) {
     stopifnot(is.character(folds), length(folds) == 1L, folds %in% names(DT))
@@ -1733,7 +1735,7 @@ crossfit_hat <- function(DT,
     )
 
     X_te <- X_all[rid[idx_te], , drop = FALSE]
-    preds[] <- as.numeric(predict(rf, X_te)$predictions)
+    preds[] <- as.numeric(predict(rf, X_te, num.threads = n_threads)$predictions)
     preds
   }
 
@@ -1772,7 +1774,7 @@ crossfit_hat <- function(DT,
       )
     )
 
-    p[] <- as.numeric(predict(fit)$predictions)
+    p[] <- as.numeric(predict(fit, num.threads = n_threads)$predictions)
     p
   }
 
@@ -1814,9 +1816,14 @@ crossfit_hat <- function(DT,
       )
     )
 
-    oob[] <- if (is.null(folds)) as.numeric(predict(fit)$predictions) else within_pred_idx(idx_s)
+    oob[] <- if (is.null(folds)) {
+      as.numeric(predict(fit, num.threads = n_threads)$predictions)
+    } else {
+      within_pred_idx(idx_s)
+    }
     if (length(idx_te)) {
-      te[] <- as.numeric(predict(fit, X_all[rid[idx_te], , drop = FALSE])$predictions)
+      te[] <- as.numeric(predict(fit, X_all[rid[idx_te], , drop = FALSE],
+                                num.threads = n_threads)$predictions)
     }
     list(oob = oob, te = te)
   }
@@ -3729,6 +3736,7 @@ fit_models <- function(DT,
   grp_cols <- as.character(margins)
 
   if (is.null(forest_opts)) forest_opts <- list()
+  n_threads <- forest_opts[["num.threads"]] ## also passed to predict(), see crossfit_hat()
 
   if (!("pred"   %in% names(DT))) DT[, pred   := NA_real_]
   if (!("pred_o" %in% names(DT))) DT[, pred_o := NA_real_]
@@ -3876,11 +3884,11 @@ fit_models <- function(DT,
 
   predict_with_optional_var <- function(fit, X) {
     if (!shrink) {
-      p <- predict(fit, X)
+      p <- predict(fit, X, num.threads = n_threads)
       return(list(pred = as.numeric(p$predictions), var = NULL))
     }
 
-    p <- predict(fit, X, estimate.variance = TRUE)
+    p <- predict(fit, X, num.threads = n_threads, estimate.variance = TRUE)
 
     v <- if (!is.null(p$variance.estimates)) {
       pmax(as.numeric(p$variance.estimates), 0)
@@ -3893,11 +3901,11 @@ fit_models <- function(DT,
 
   predict_oob_with_optional_var <- function(fit, n) {
     if (!shrink) {
-      p <- predict(fit)
+      p <- predict(fit, num.threads = n_threads)
       return(list(pred = as.numeric(p$predictions), var = NULL))
     }
 
-    p <- predict(fit, estimate.variance = TRUE)
+    p <- predict(fit, num.threads = n_threads, estimate.variance = TRUE)
 
     v <- if (!is.null(p$variance.estimates)) {
       pmax(as.numeric(p$variance.estimates), 0)

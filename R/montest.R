@@ -375,6 +375,9 @@
 #'   nuisance or target models. See regression_forest, causal_forest, feols and rpart for for details.
 #'   Unless \code{num.trees} is supplied, the nuisance forests (\code{Zparameters}, \code{Yparameters},
 #'   \code{Qparameters}, \code{Sparameters}) use 500 trees and the causal/outcome forests (\code{Cparameters}) use 2000.
+#'   \code{num.threads} in one of these lists applies to both fitting and predicting with the forests it configures;
+#'   without it \pkg{grf} uses every core. To limit a run, set it in every list that configures a forest
+#'   (\code{Sparameters}, if empty, follows \code{Cparameters}).
 #'   If \code{Sparameters} is empty, the score-variance forest of \code{priority} uses \code{Cparameters} (so it must then
 #'   only contain arguments \code{regression_forest} accepts).
 #' @param joint specifies that all Kwon-Roth conditions should be included in the test, not only those for which the subset A contains only one outcome value. Defaults to TRUE.

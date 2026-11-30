@@ -2777,7 +2777,10 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
       ## Drop if zero or one actual non-missing value.
       ## NA versus one real value is not treated as meaningful margin variation.
-      if (n_nonmiss <= 1L) {
+      ## `zmargin` is also the key that restricts a cell to the rows of its own
+      ## instrument contrast, so a single value is kept: the other contrasts may
+      ## have been screened out as trivially satisfied.
+      if (n_nonmiss == 0L || (n_nonmiss == 1L && cc != "zmargin")) {
         mi[, (cc) := NULL]
       }
     }
@@ -2857,8 +2860,9 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     data[, join_dummy__ := NULL]
   }
 
-  ## Rows of a block without any cell (all its cells screened out) are dropped.
-  if (has_block) data <- data[!is.na(condition)]
+  ## Rows without any cell (all cells of their instrument contrast or block
+  ## screened out) are dropped.
+  data <- data[!is.na(condition)]
 
   # --------------------------------------------------
   # Define margin variables

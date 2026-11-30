@@ -41,7 +41,7 @@
 #' @param condition Character vector selecting which tests to run. Allowed values are any combination of
 #'   \code{"simple"}, \code{"KR"} (Kwon-Roth conditions), \code{"MW"} (Mourifie and Wan), \code{"AHS"} (Andresen-Huber-Sloczynski), or \code{"all"}.
 #'   If \code{Y} is omitted from the formula, only \code{"simple"} is allowed.
-#' @param target \code{NULL} (default: \code{"overlap"} when \code{parametric = TRUE}, \code{"all"} otherwise), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
+#' @param target \code{NULL} (default: \code{"all"} with \code{doubly.robust = TRUE}, \code{"overlap"} with \code{doubly.robust = FALSE}; so, at the default of \code{doubly.robust}, \code{"all"} with \code{parametric = FALSE} and \code{"overlap"} with \code{parametric = TRUE}), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
 #'   Applies to \code{"simple"}, \code{"KR"}, \code{"AHS"} and \code{"MW"} (for \code{"MW"}, whose scores are inverse probability weighted contrasts, \code{"overlap"} weights each row by \eqn{e(1-e)} with \eqn{e} the estimated instrument propensity; see \code{doubly.robust}), across both instrument representations (binary or
 #'   continuous). These are genuinely different estimands whenever the underlying effect is heterogeneous in X: each row's score has conditional expectation equal to the *local* effect at that row's X, so
 #'   \code{"all"} targets the plain (unweighted) average of those local effects, while \code{"overlap"} targets their variance-weighted average. When \code{doubly.robust=TRUE}, \code{target} changes only the
@@ -60,8 +60,9 @@
 #'   functional form is trusted by construction, so AIPW buys comparatively little while still adding a second nuisance
 #'   function's estimation noise, hence the conditional default above. Passing \code{doubly.robust} explicitly always
 #'   overrides this regardless of \code{parametric}; see \code{target} for how the two interact when \code{doubly.robust=FALSE}.
-#'   Applies to \code{"simple"}, \code{"KR"}, and \code{"AHS"}; has no effect on
-#'   \code{"MW"}, which does not use this scoring machinery.
+#'   Applies to \code{"simple"}, \code{"KR"}, and \code{"AHS"}. \code{"MW"} does not use this scoring machinery (its
+#'   scores are inverse probability weighted), and passing \code{doubly.robust = TRUE} with it is an error. Its value,
+#'   including the default taken from \code{parametric}, still sets the default of \code{target}.
 #' @param linearD Logical, default FALSE. If TRUE, the treatment D is scored on its raw/linear scale
 #'   instead of being margin-stacked and binarized -- i.e. estimated with a linear, continuous,
 #'   multivalued D rather than cut-and-stack. Only meaningful for \code{"simple"} and \code{"AHS"}, whose moment
@@ -686,10 +687,6 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     Zlevel <- alias_name(Zlevel, alias_map)
   }
 
-  target <- if (is.null(target)) {
-    if (isTRUE(parametric)) "overlap" else "all"
-  } else match.arg(target, c("all", "overlap"))
-
   ## `doubly.robust`'s default depends on `parametric`: AIPW's orthogonality
   ## protection (robust to misspecification of *either* nuisance) matters
   ## most when nuisances are flexibly/ML-estimated (parametric = FALSE, the
@@ -702,7 +699,15 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## doubly.robust = FALSE instead, matching the classical parametric
   ## FWL/2SLS-style coefficient more directly. An explicit doubly.robust=
   ## TRUE/FALSE always overrides this regardless of `parametric`.
+  dr_requested <- isTRUE(doubly.robust) ## passed by the caller, not the default; refused with "MW" below
   doubly.robust <- if (is.null(doubly.robust)) !isTRUE(parametric) else doubly.robust
+
+  ## `target`'s default follows the score: each score type gets the mean it estimates without an extra weight.
+  ## The average of the doubly-robust scores is the unweighted one ("all"); the singly-robust ratio is the
+  ## variance-weighted one ("overlap"), which needs no model of Var(Z|X).
+  target <- if (is.null(target)) {
+    if (isTRUE(doubly.robust)) "all" else "overlap"
+  } else match.arg(target, c("all", "overlap"))
 
   ##Check formula and validate
   v <- validate_iv(fml, data)
@@ -905,6 +910,10 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   condition=match.arg(condition,c("simple","KR","MW","AHS","all"),several.ok=TRUE)
   if ("all" %in% condition) {
     condition=c("simple","KR","MW","AHS")
+  }
+  if (dr_requested && "MW" %in% condition) {
+    stop("`doubly.robust = TRUE` is not available for `condition = \"MW\"`, whose scores are inverse probability ",
+         "weighted. Leave `doubly.robust` unset, or run \"MW\" in a separate call.", call. = FALSE)
   }
   if (is.null(Y)==TRUE) {
     if (any(condition %in% c("KR","AHS","MW"))) {

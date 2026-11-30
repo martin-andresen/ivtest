@@ -242,6 +242,59 @@ priority_var_closed <- function(data, rows, margins, zhat, out_v, out_vo,
   rows[ok]
 }
 
+## Under parametric = TRUE no score-variance forest is fitted for the non-"MW" rows. `rows`: all of them with a
+## finite score and prediction; `rest`: those priority_var_closed() left. For a continuous instrument and a Q taking
+## two values {a, b} within the margin cell, the outcome variance s2 = (m - a)(b - m), m = Q.hat kept inside (a, b), is
+## the small-effect value of Var((Z - e) u) / v, with u the outcome residual and v = Var(Z|X) (`vcol`). The centered-score
+## variance is s2 / v, which is written to `out_v` and `out_vo`. Singly robust under target = "overlap" the key's
+## weight w v and that variance multiply to w s2 and v is not fitted: there `out_v` is s2 and the caller's weight is w.
+## Cells without such a variance switch priority off. Keys are compared across the margins in `pooled`, so every row of
+## a pooling group (margins not in `pooled`) with such a cell is switched off, with variance 1 (the caller sets weight 1).
+## Returns the row indices given the variance (`filled`) and switched off (`off`).
+priority_var_parametric <- function(data, rows, rest, margins, pooled, out_v, out_vo, doubly.robust, target,
+                                    vcol = "scores_v", qcol = "Q", qhat = "Q.hat", clip = 1e-3) {
+  stopifnot(data.table::is.data.table(data))
+  none <- list(filled = integer(), off = integer())
+  rows <- as.integer(rows)
+  rest <- intersect(rows, as.integer(rest))
+  if (!length(rest)) return(none)
+  margins <- intersect(as.character(margins), names(data))
+  rank_by <- function(cols) {
+    if (length(cols)) data.table::frankv(data[rows, cols, with = FALSE], ties.method = "dense")
+    else rep.int(1L, length(rows))
+  }
+  cell <- rank_by(margins)
+  group <- rank_by(setdiff(margins, pooled))
+
+  q <- as.numeric(data[[qcol]][rows])
+  st <- data.table::data.table(cell_id = cell, q = q)[
+    , .(a = min(q, na.rm = TRUE), b = max(q, na.rm = TRUE), n = data.table::uniqueN(q, na.rm = TRUE)),
+    by = cell_id
+  ]
+  j <- match(cell, st$cell_id)
+  a <- st$a[j]
+  b <- st$b[j]
+
+  by_row <- !isTRUE(doubly.robust) && identical(target, "overlap")
+  m <- as.numeric(data[[qhat]][rows])
+  v <- if (by_row) rep(1, length(rows)) else as.numeric(data[[vcol]][rows])
+  zl <- data[["z_is_linear_raw"]][rows]
+
+  left <- rows %in% rest
+  ok <- left & st$n[j] == 2L & b > a & zl %in% TRUE & is.finite(m) & is.finite(v) & v > 0
+  off <- group %in% group[left & !ok]
+  fill <- ok & !off
+
+  cl <- max(if (is.null(clip)) 1e-3 else clip, 1e-6)
+  p <- pmin(pmax((m[fill] - a[fill]) / (b[fill] - a[fill]), cl), 1 - cl)
+  val <- (b[fill] - a[fill])^2 * p * (1 - p) / v[fill]
+  for (cc in c(out_v, out_vo)) {
+    if (any(fill)) data.table::set(data, i = rows[fill], j = cc, value = val)
+    if (any(off)) data.table::set(data, i = rows[off], j = cc, value = 1)
+  }
+  list(filled = rows[fill], off = rows[off])
+}
+
 ## Priority sort keys (Neill 2012, JRSS-B): pred / v and pred_o / v_o, where v (own-half OOB)
 ## and v_o (fitted on the opposite half) estimate the centered score variance. Written to
 ## `out_pred` / `out_pred_o`. Variances are floored at `floor_frac` times the positive median

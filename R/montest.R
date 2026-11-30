@@ -32,9 +32,10 @@
 #' @param parametric A boolean indicating whether nuisances should be estimated using the parametric functional form specified or using semiparametric methods (the default). In the latter case,
 #' all fixed effects are residualized as specified in the FE part of the formula, while the functional form in the main part of the formula is ignored and determined by the corresponding regression forests for the nuisance parameters.
 #' Fixed effects are currently not supported with \code{parametric=FALSE}: a formula with a fixed-effect part is an error, since the test can then over-reject badly. Use \code{parametric=TRUE}.
-#' With fixed effects, \code{parametric=TRUE} in turn supports only \code{doubly.robust=FALSE} with \code{target="overlap"} (its defaults); \code{doubly.robust=TRUE} and \code{target="all"} are errors, since they need a forest model of the instrument's conditional variance with the fixed effects.
+#' With fixed effects, \code{parametric=TRUE} in turn supports only \code{doubly.robust=FALSE} with \code{target="overlap"} (its defaults); \code{doubly.robust=TRUE} and \code{target="all"} are errors, since they need a forest model of the instrument's conditional variance with the fixed effects. So is \code{priority.var="scores"} (with \code{priority = TRUE}), which fits a forest model of the score variance.
 #' \code{parametric} governs the conditional-mean nuisances (\code{Z}, \code{Q}, \code{Y}) only; the variance nuisances
-#' (\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are always forest-based.
+#' (\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are forest-based when they are fitted; under \code{parametric=TRUE} no
+#' score-variance forest is fitted by default (see \code{priority.var}).
 #' Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
 #' described under \code{aipw.clip}.
 #' @param condition Character vector selecting which tests to run. Allowed values are any combination of
@@ -155,9 +156,12 @@
 #'   for subset search and testing. Default 50.
 #' @param shrink Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage
 #' @param priority Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
-#'   \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the row weight of the
-#'   weighted mean that the search and the test use (user weights and \code{target}; \code{w = 1} without weights and with
-#'   \code{target = "all"}, in which case the key is \code{pred / v(X)}; rows with \code{doubly.robust = FALSE} keep \code{w = 1}) and \code{v(X)} is the conditional variance
+#'   \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
+#'   effect in the weighted mean that the search and the test use: the user weight, times \eqn{e(1-e)} under
+#'   \code{target = "overlap"} (\code{w = 1} without weights and with \code{target = "all"}, in which case the key is
+#'   \code{pred / v(X)}). With \code{doubly.robust = FALSE} the factor \eqn{e(1-e)} enters for rows with the closed-form
+#'   \code{v(X)} only (see \code{priority.var}); rows whose \code{v(X)} comes from the forest, which then models the
+#'   row-level score, take the user weight. \code{v(X)} is the conditional variance
 #'   of the scores around the predicted effect, \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
 #'   \code{fml.varS}, options \code{Sparameters}). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 #'   to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
@@ -176,13 +180,21 @@
 #' @param pvalue Character, \code{"t"} (default) or \code{"normal"}. How raw p-values are computed from the t-statistics: Student t with the test's own degrees of freedom (the cluster/rank-based \code{df} reported in the results; rows without a finite df fall back to the normal), or the standard normal.
 #' @param priority.var Character, \code{"model"} (default) or \code{"scores"}. With \code{priority = TRUE}, how the score
 #'   variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest on the squared centered scores
-#'   described under \code{priority}. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
+#'   described under \code{priority}; it is an error with fixed effects. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
 #'   rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 #'   binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 #'   and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
 #'   (plus a between-arm term for \code{doubly.robust = FALSE}). This avoids the heavy-tailed target of the forest and, with
-#'   fixed effects, the full-sample fixed-effect means of the squared scores. All other rows (\code{linearZ},
-#'   \code{linearD}, \code{"MW"}, continuous \code{Q}) keep the forest. Ignored if \code{priority = FALSE}.
+#'   fixed effects, the full-sample fixed-effect means of the squared scores. What the other rows get depends on
+#'   \code{parametric}. With \code{parametric = FALSE}, and always for \code{"MW"}, they keep the forest. With
+#'   \code{parametric = TRUE} no forest is fitted: for a continuous instrument and a two-valued \code{Q} (e.g.
+#'   \code{linearZ} with a binary treatment) \code{v(X)} is the outcome variance \eqn{m(1-m)}, with \eqn{m} the
+#'   fitted \code{Q.hat} (rescaled and clipped if needed), divided by the fitted instrument variance; under
+#'   \code{doubly.robust = FALSE} with \code{target = "overlap"} the instrument variance cancels against the weight
+#'   and the key is \code{pred / (w m(1-m))}. This is exact only for a small effect. In all other cases (\code{Q} with
+#'   more than two values, e.g. \code{linearD} or the summed cells of \code{seqtest()}) priority is switched off, with a
+#'   message: those cells, and every cell pooled with them, are ranked on \code{pred} alone. Ignored if
+#'   \code{priority = FALSE}.
 #' @param Zcut,Dcut,Ycut How the instrument, the treatment and (for \code{"KR"}) the outcome are discretized
 #'   before stacking. Each is \code{NULL} (default: \code{"equisized:4"}), \code{"none"} (use the variable as it
 #'   is; refused above 100 distinct values), \code{"equisized:K"} (K >= 2 equal-count quantile bins) or
@@ -1065,6 +1077,14 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## The score-variance model behind `priority` needs covariates.
   if (!has_X_expr_forest) priority <- FALSE
   need_pvar <- (shrink > 0)
+  ## With fixed effects the score-variance forest adds fixed-effect means of the squared scores, fitted on both
+  ## sample halves, to the variance in a row's sort key, so the key depends on the row's own outcome. Blocked like the
+  ## other variance forests with fixed effects (same option); the default priority.var = "model" fits none.
+  if (priority && has_FE && isTRUE(parametric) && identical(priority.var, "scores") &&
+      !isTRUE(getOption("montest.allow_fe_variance_forest"))) {
+    stop("`priority.var = \"scores\"` is not supported with fixed effects for now: the score-variance forest is not ",
+         "reliable with them. Use `priority.var = \"model\"` (the default).", call. = FALSE)
+  }
 
   ## A margin is pooled, selected over, or neither; the defaults never overlap, so any overlap
   ## comes from what the user specified.
@@ -3741,12 +3761,30 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     pr_rows <- which(is.finite(data$scores) & is.finite(data$pred))
     ## priority.var = "model": rows with a binary instrument and a two-point Q get v(X) in closed form
     ## from Z.hat, Q.hat and pred (no forest); only the remaining rows go to the forest below.
+    ## Under parametric = TRUE the rows left (except "MW") get no forest either: see priority_var_parametric().
+    pr_all <- pr_rows
+    data[, c("pr_closed__", "pr_off__") := FALSE]
     if (identical(priority.var, "model")) {
       pr_closed <- priority_var_closed(
         data, rows = pr_rows, margins = margins, zhat = zhat, out_v = pr_v, out_vo = pr_vo,
         doubly.robust = isTRUE(doubly.robust), clip = aipw.clip
       )
       pr_rows <- setdiff(pr_rows, pr_closed)
+      data[pr_closed, pr_closed__ := TRUE]
+      if (isTRUE(parametric)) {
+        not_mw <- which(data$condition != "MW")
+        pr_par <- priority_var_parametric(
+          data, rows = intersect(pr_all, not_mw), rest = intersect(pr_rows, not_mw), margins = margins,
+          pooled = pool, out_v = pr_v, out_vo = pr_vo, doubly.robust = isTRUE(doubly.robust), target = target,
+          clip = aipw.clip
+        )
+        pr_rows <- setdiff(pr_rows, c(pr_par$filled, pr_par$off))
+        if (length(pr_par$off)) {
+          data[pr_par$off, `:=`(pr_off__ = TRUE, pr_closed__ = FALSE)]
+          message("priority: no closed-form score variance for some margin cells (the outcome `Q` takes more than ",
+                  "two values); they, and the cells pooled with them, are ranked on the predicted effect alone.")
+        }
+      }
     }
     data[, (pr_target) := NA_real_]
     data[pr_rows, (pr_target) := (scores - pred)^2]
@@ -3794,15 +3832,32 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   pred_o_arg <- NULL
   ## `priority`: shrunk (if `shrink`) prediction over the score variance fitted above.
   if (priority) {
-    ## The key is pred / (w_eff * v): w_eff (user weight and `target`) is the weight of the mean the
-    ## search and test use. Rows on the centered (doubly.robust = FALSE) path ignore w_eff in the
-    ## search, so they keep the unweighted key.
-    data[, w_pr__ := data.table::fifelse(use_centered_test, 1, w_eff)]
+    ## The key is pred / (w * v), with w the weight of the observation's effect in the mean the search and
+    ## test use: the user weight, times e(1 - e) under target = "overlap". Elsewhere that is w_eff. Rows on
+    ## the centered (doubly.robust = FALSE) path weight (Z - e)^2 (divided by v(X) under target = "all")
+    ## times the user weight, whose expectation is that same w; their w_eff holds the row's own (Z - e)^2
+    ## or a second factor v(X) and is not used. e(1 - e) enters with the closed-form score variance only:
+    ## the score-variance forest of the other rows models the row-level score, which under "overlap" is
+    ## already divided by (Z - e)^2.
+    w_pr <- as.numeric(data$w_eff)
+    cen <- which(data$use_centered_test)
+    if (length(cen)) {
+      w_user <- if (is.null(weight)) rep(1, nrow(data)) else as.numeric(data[[weight]])
+      w_pr[cen] <- w_user[cen]
+      if (identical(target, "overlap")) {
+        ov <- cen[data$pr_closed__[cen]]
+        cl_e <- max(if (is.null(aipw.clip)) 1e-3 else aipw.clip, 1e-6)
+        e_ov <- pmin(pmax(as.numeric(data[[zhat]][ov]), cl_e), 1 - cl_e)
+        w_pr[ov] <- w_user[ov] * e_ov * (1 - e_ov)
+      }
+    }
+    w_pr[data$pr_off__] <- 1
+    data[, w_pr__ := w_pr]
     priority_te(data, pred = "pred", pred_v = pr_v, pred_o = "pred_o", pred_o_v = pr_vo,
                 margins = margins, sample = "sample",
                 out_pred = "pred_p", out_pred_o = "pred_o_p", floor_frac = priority.floor,
                 w = "w_pr__")
-    data[, c(pr_v, pr_vo, "w_pr__") := NULL]
+    data[, c(pr_v, pr_vo, "w_pr__", "pr_closed__", "pr_off__") := NULL]
     pred_arg <- "pred_p"
     pred_o_arg <- "pred_o_p"
   }

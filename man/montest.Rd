@@ -309,9 +309,12 @@ testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 \item{shrink}{Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage}
 
 \item{priority}{Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
-\code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the row weight of the
-weighted mean that the search and the test use (user weights and \code{target}; \code{w = 1} without weights and with
-\code{target = "all"}, in which case the key is \code{pred / v(X)}; rows with \code{doubly.robust = FALSE} keep \code{w = 1}) and \code{v(X)} is the conditional variance
+\code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
+effect in the weighted mean that the search and the test use: the user weight, times \eqn{e(1-e)} under
+\code{target = "overlap"} (\code{w = 1} without weights and with \code{target = "all"}, in which case the key is
+\code{pred / v(X)}). With \code{doubly.robust = FALSE} the factor \eqn{e(1-e)} enters for rows with the closed-form
+\code{v(X)} only (see \code{priority.var}); rows whose \code{v(X)} comes from the forest, which then models the
+row-level score, take the user weight. \code{v(X)} is the conditional variance
 of the scores around the predicted effect, \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
 \code{fml.varS}, options \code{Sparameters}). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
@@ -327,13 +330,21 @@ non-positive or tiny fitted variances cannot produce infinite or sign-flipped so
 
 \item{priority.var}{Character, \code{"model"} (default) or \code{"scores"}. With \code{priority = TRUE}, how the score
 variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest on the squared centered scores
-described under \code{priority}. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
+described under \code{priority}; it is an error with fixed effects. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
 rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
 (plus a between-arm term for \code{doubly.robust = FALSE}). This avoids the heavy-tailed target of the forest and, with
-fixed effects, the full-sample fixed-effect means of the squared scores. All other rows (\code{linearZ},
-\code{linearD}, \code{"MW"}, continuous \code{Q}) keep the forest. Ignored if \code{priority = FALSE}.}
+fixed effects, the full-sample fixed-effect means of the squared scores. What the other rows get depends on
+\code{parametric}. With \code{parametric = FALSE}, and always for \code{"MW"}, they keep the forest. With
+\code{parametric = TRUE} no forest is fitted: for a continuous instrument and a two-valued \code{Q} (e.g.
+\code{linearZ} with a binary treatment) \code{v(X)} is the outcome variance \eqn{m(1-m)}, with \eqn{m} the
+fitted \code{Q.hat} (rescaled and clipped if needed), divided by the fitted instrument variance; under
+\code{doubly.robust = FALSE} with \code{target = "overlap"} the instrument variance cancels against the weight
+and the key is \code{pred / (w m(1-m))}. This is exact only for a small effect. In all other cases (\code{Q} with
+more than two values, e.g. \code{linearD} or the summed cells of \code{seqtest()}) priority is switched off, with a
+message: those cells, and every cell pooled with them, are ranked on \code{pred} alone. Ignored if
+\code{priority = FALSE}.}
 
 \item{pvalue}{Character, \code{"t"} (default) or \code{"normal"}. How raw p-values are computed from the t-statistics: Student t with the test's own degrees of freedom (the cluster/rank-based \code{df} reported in the results; rows without a finite df fall back to the normal), or the standard normal.}
 
@@ -447,9 +458,10 @@ routine. See Details.}
 \item{parametric}{A boolean indicating whether nuisances should be estimated using the parametric functional form specified or using semiparametric methods (the default). In the latter case,
 all fixed effects are residualized as specified in the FE part of the formula, while the functional form in the main part of the formula is ignored and determined by the corresponding regression forests for the nuisance parameters.
 Fixed effects are currently not supported with \code{parametric=FALSE}: a formula with a fixed-effect part is an error, since the test can then over-reject badly. Use \code{parametric=TRUE}.
-With fixed effects, \code{parametric=TRUE} in turn supports only \code{doubly.robust=FALSE} with \code{target="overlap"} (its defaults); \code{doubly.robust=TRUE} and \code{target="all"} are errors, since they need a forest model of the instrument's conditional variance with the fixed effects.
+With fixed effects, \code{parametric=TRUE} in turn supports only \code{doubly.robust=FALSE} with \code{target="overlap"} (its defaults); \code{doubly.robust=TRUE} and \code{target="all"} are errors, since they need a forest model of the instrument's conditional variance with the fixed effects. So is \code{priority.var="scores"} (with \code{priority = TRUE}), which fits a forest model of the score variance.
 \code{parametric} governs the conditional-mean nuisances (\code{Z}, \code{Q}, \code{Y}) only; the variance nuisances
-(\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are always forest-based.
+(\code{fml.varZ}, and \code{fml.varS} for \code{priority}) are forest-based when they are fitted; under \code{parametric=TRUE} no
+score-variance forest is fitted by default (see \code{priority.var}).
 Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
 described under \code{aipw.clip}.}
 

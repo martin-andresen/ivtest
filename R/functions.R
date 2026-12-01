@@ -7973,6 +7973,22 @@ check_redundant_instruments <- function(codes, Z, max_levels = 100L, min_cell = 
   invisible(NULL)
 }
 
+## montest()'s `linearZ = NULL`: Z on its linear scale if the nuisances are parametric, only "simple"/"AHS" are tested,
+## the caller asked for neither a binning of Z (`bins_given`) nor its margins (`pool`/`select`), and Z would be binned,
+## i.e. it is numeric with more distinct values than the default four bins. With several instruments `linearZ` applies to
+## all of them, so each must be numeric and either two-valued (the same in both representations) or one that would be
+## binned, and at least one the latter.
+default_linearZ <- function(data, Z, condition, parametric, pool, select, bins_given) {
+  if (!isTRUE(parametric) || bins_given || !all(condition %in% c("simple", "AHS")) ||
+      "zmargin" %in% c(pool, select)) {
+    return(FALSE)
+  }
+  if (!all(vapply(Z, function(z) is.numeric(data[[z]]), logical(1L)))) return(FALSE)
+  nval <- vapply(Z, function(z) data.table::uniqueN(data[[z]], na.rm = TRUE), integer(1L))
+  binned <- nval > 4L
+  any(binned) && all(binned | nval <= 2L)
+}
+
 ## Stacks one copy of `data` per instrument (block = instrument name). In block j the column `Zstack__`
 ## holds instrument j, binned with its own spec and coded 0..k-1 (with `linear`: on its own scale, a
 ## two-valued one coded 0/1), and `Zc1__`... hold the other instruments (raw) when `control`. The numbers of levels may differ: montest() builds `zmargin` per block.

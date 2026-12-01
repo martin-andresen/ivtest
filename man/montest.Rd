@@ -56,7 +56,7 @@ montest(
   overlap.rho = c(0.01, 0.05),
   overlap.sep = 0.99,
   linearD = FALSE,
-  linearZ = FALSE,
+  linearZ = NULL,
   target = NULL,
   doubly.robust = NULL,
   local = NULL,
@@ -380,11 +380,21 @@ conditions support a slope-based representation; \code{"KR"} and \code{"MW"} are
 always use the binarized representation, so \code{linearD = TRUE} is disallowed in combination with them. Downgraded to
 FALSE with a warning if D is binary in the data (no meaningful linear scoring in that case).}
 
-\item{linearZ}{Logical, default FALSE. If TRUE, the instrument Z is scored on its raw/linear scale
-instead of being margin-stacked and binarized -- i.e. estimated with a linear, continuous,
-multivalued Z rather than cut-and-stack. Only meaningful for \code{"simple"} and \code{"AHS"}; \code{"KR"}/
-\code{"MW"} always use the binarized representation, so \code{linearZ = TRUE} is disallowed in combination
-with them. Downgraded to FALSE with a warning if Z is binary in the data.}
+\item{linearZ}{Logical or \code{NULL} (the default). If TRUE, the instrument Z is scored on its raw/linear scale
+  instead of being margin-stacked and binarized -- i.e. estimated with a linear, continuous,
+  multivalued Z rather than cut-and-stack. Only meaningful for \code{"simple"} and \code{"AHS"}; \code{"KR"}/
+  \code{"MW"} always use the binarized representation, so \code{linearZ = TRUE} is disallowed in combination
+  with them. Downgraded to FALSE with a warning if Z is binary in the data.
+
+  \code{NULL} resolves to TRUE only if all of the following hold, and to FALSE otherwise: \code{parametric = TRUE};
+  every condition tested is \code{"simple"} or \code{"AHS"}; \code{Z} is numeric with more than four distinct values,
+  so that it would be binned; none of \code{Zcut}, \code{Zsubsets} and \code{gridtypeZ} is given; and
+  \code{"zmargin"} is not named in \code{pool} or \code{select}. With several instruments, every one of them must
+  in addition be numeric and either two-valued or have more than four distinct values (at least one the latter).
+  Binning such an instrument needs a model of each binned indicator, which the specification in \code{fml} does not
+  imply. The linear scale tests a weaker implication, a weighted average across the margins of \code{Z}, so a
+  violation at some values of \code{Z} can be offset by the others and the search cannot isolate them; set
+  \code{linearZ = FALSE} to test the margins.}
 
 \item{target}{\code{NULL} (default: \code{"all"} with \code{doubly.robust = TRUE}, \code{"overlap"} with \code{doubly.robust = FALSE}; so, at the default of \code{doubly.robust}, \code{"all"} with \code{parametric = FALSE} and \code{"overlap"} with \code{parametric = TRUE}), \code{"all"} or \code{"overlap"}, to determine whether the function should target the average treatment effect (all) in the relevant subsample, or the overlap-adjusted / weighted ATE ("overlap").
 Applies to \code{"simple"}, \code{"KR"}, \code{"AHS"} and \code{"MW"} (for \code{"MW"}, whose scores are inverse probability weighted contrasts, \code{"overlap"} weights each row by \eqn{e(1-e)} with \eqn{e} the estimated instrument propensity; see \code{doubly.robust}), across both instrument representations (binary or

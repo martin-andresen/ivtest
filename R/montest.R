@@ -69,11 +69,21 @@
 #'   conditions support a slope-based representation; \code{"KR"} and \code{"MW"} are always indicator-based and
 #'   always use the binarized representation, so \code{linearD = TRUE} is disallowed in combination with them. Downgraded to
 #'   FALSE with a warning if D is binary in the data (no meaningful linear scoring in that case).
-#' @param linearZ Logical, default FALSE. If TRUE, the instrument Z is scored on its raw/linear scale
+#' @param linearZ Logical or \code{NULL} (the default). If TRUE, the instrument Z is scored on its raw/linear scale
 #'   instead of being margin-stacked and binarized -- i.e. estimated with a linear, continuous,
 #'   multivalued Z rather than cut-and-stack. Only meaningful for \code{"simple"} and \code{"AHS"}; \code{"KR"}/
 #'   \code{"MW"} always use the binarized representation, so \code{linearZ = TRUE} is disallowed in combination
 #'   with them. Downgraded to FALSE with a warning if Z is binary in the data.
+#'
+#'   \code{NULL} resolves to TRUE only if all of the following hold, and to FALSE otherwise: \code{parametric = TRUE};
+#'   every condition tested is \code{"simple"} or \code{"AHS"}; \code{Z} is numeric with more than four distinct values,
+#'   so that it would be binned; none of \code{Zcut}, \code{Zsubsets} and \code{gridtypeZ} is given; and
+#'   \code{"zmargin"} is not named in \code{pool} or \code{select}. With several instruments, every one of them must
+#'   in addition be numeric and either two-valued or have more than four distinct values (at least one the latter).
+#'   Binning such an instrument needs a model of each binned indicator, which the specification in \code{fml} does not
+#'   imply. The linear scale tests a weaker implication, a weighted average across the margins of \code{Z}, so a
+#'   violation at some values of \code{Z} can be offset by the others and the search cannot isolate them; set
+#'   \code{linearZ = FALSE} to test the margins.
 #' @param inner.folds Optional integer giving the number of within-sample folds used for
 #'   cross-fitting nuisance functions and, optionally, forest predictions. Set to
 #'   \code{NULL} to disable the inner split. Defaults to NULL - nuisances and predictions from causal forests are fit out-of-bag. See option crossfit, which decides which parts this applies to.
@@ -552,7 +562,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
                  stabilize.scores="hajek",aipw.clip="auto",drop_singletons=TRUE,drop_novar_Z=TRUE,weight=NULL,cluster=NULL,seed=10101,minsize=50L,miness=10,
                  gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,joint=TRUE,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=TRUE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
-                 gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=FALSE,target=NULL,
+                 gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),grfparameters=list(),
@@ -622,6 +632,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     if (is.null(v_z$Y) && cond_z != "simple") {
       stop("condition = \"", cond_z, "\" needs an outcome Y.", call. = FALSE)
     }
+    linz_default <- is.null(linearZ)
+    if (linz_default) {
+      linearZ <- default_linearZ(data, Zs, cond_z, parametric, pool, select,
+                                 bins_given = !is.null(Zcut) || !missing(Zsubsets) || !missing(gridtypeZ))
+    }
     lin_z <- isTRUE(linearZ) && cond_z == "simple"
     lin_d <- isTRUE(linearD) && cond_z == "simple"
     if (is.list(Zcut) && !is.null(names(Zcut)) && !all(names(Zcut) %in% Zs)) {
@@ -670,6 +685,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     }
     for (nm in intersect(c("Zsubsets", "gridtypeZ"), names(mc2))) mc2[[nm]] <- NULL
     mc2$.z_by_block <- TRUE
+    ## The default is resolved here, on the instruments as they are; the stacked call must not resolve it again.
+    if (linz_default) mc2$linearZ <- lin_z
     for (nm in c("pool", "select")) {
       val <- get(nm)
       if (!is.null(val)) mc2[[nm]] <- sub("^instrument$", "block", val)
@@ -825,8 +842,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   stopifnot(
     "linearD must be a single non-missing logical" =
       is.logical(linearD) && length(linearD) == 1L && !is.na(linearD),
-    "linearZ must be a single non-missing logical" =
-      is.logical(linearZ) && length(linearZ) == 1L && !is.na(linearZ),
+    "linearZ must be NULL or a single non-missing logical" =
+      is.null(linearZ) || (is.logical(linearZ) && length(linearZ) == 1L && !is.na(linearZ)),
     "doubly.robust must be a single non-missing logical" =
       is.logical(doubly.robust) && length(doubly.robust) == 1L && !is.na(doubly.robust)
   )
@@ -968,6 +985,12 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## column name AHS's fit will end up using.
   if (isTRUE(parametric) && "AHS" %in% condition) {
     x_rank_vars <- unique(c(x_rank_vars, Y))
+  }
+
+  ## `linearZ = NULL`: the representation of Z follows from `parametric`, the conditions and Z itself.
+  if (is.null(linearZ)) {
+    linearZ <- default_linearZ(data, Z, condition, parametric, pool, select,
+                               bins_given = !is.null(Zcut) || !missing(Zsubsets) || !missing(gridtypeZ))
   }
 
   ## linearD/linearZ have no meaning for KR/MW -- their moment conditions are

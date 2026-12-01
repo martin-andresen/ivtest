@@ -79,6 +79,7 @@ montest(
   Qparameters = list(),
   Cparameters = list(),
   Sparameters = list(),
+  grfparameters = list(),
   Zlevel = NULL,
   FE.method = c("demean", "iterate"),
   FE.rounds = 5L
@@ -475,11 +476,16 @@ additional arguments passed to the underlying estimation routines for different
 nuisance or target models. See regression_forest, causal_forest, feols and rpart for for details.
 Unless \code{num.trees} is supplied, the nuisance forests (\code{Zparameters}, \code{Yparameters},
 \code{Qparameters}, \code{Sparameters}) use 500 trees and the causal/outcome forests (\code{Cparameters}) use 2000.
-\code{num.threads} in one of these lists applies to both fitting and predicting with the forests it configures;
-without it \pkg{grf} uses every core. To limit a run, set it in every list that configures a forest
-(\code{Sparameters}, if empty, follows \code{Cparameters}).
 If \code{Sparameters} is empty, the score-variance forest of \code{priority} uses \code{Cparameters} (so it must then
 only contain arguments \code{regression_forest} accepts).}
+
+\item{grfparameters}{Named list of arguments for every \pkg{grf} forest, e.g. \code{list(num.threads = 16)}. An
+argument set in a forest's own list (\code{Zparameters}, \code{Yparameters}, \code{Qparameters}, \code{Cparameters},
+\code{Sparameters}) takes precedence, argument by argument, and \code{num.trees} here replaces both defaults.
+It is not passed to \pkg{fixest} or \pkg{rpart}, so it has no effect on parametric nuisance models or the CART
+search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
+forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
+core.}
 
 \item{Zlevel}{Optional character vector naming columns whose combinations are the cells at which the instrument is
 set (for example \code{c("state", "cohort")}). The forest model of the instrument, and of its conditional variance

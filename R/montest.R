@@ -375,11 +375,15 @@
 #'   nuisance or target models. See regression_forest, causal_forest, feols and rpart for for details.
 #'   Unless \code{num.trees} is supplied, the nuisance forests (\code{Zparameters}, \code{Yparameters},
 #'   \code{Qparameters}, \code{Sparameters}) use 500 trees and the causal/outcome forests (\code{Cparameters}) use 2000.
-#'   \code{num.threads} in one of these lists applies to both fitting and predicting with the forests it configures;
-#'   without it \pkg{grf} uses every core. To limit a run, set it in every list that configures a forest
-#'   (\code{Sparameters}, if empty, follows \code{Cparameters}).
 #'   If \code{Sparameters} is empty, the score-variance forest of \code{priority} uses \code{Cparameters} (so it must then
 #'   only contain arguments \code{regression_forest} accepts).
+#' @param grfparameters Named list of arguments for every \pkg{grf} forest, e.g. \code{list(num.threads = 16)}. An
+#'   argument set in a forest's own list (\code{Zparameters}, \code{Yparameters}, \code{Qparameters}, \code{Cparameters},
+#'   \code{Sparameters}) takes precedence, argument by argument, and \code{num.trees} here replaces both defaults.
+#'   It is not passed to \pkg{fixest} or \pkg{rpart}, so it has no effect on parametric nuisance models or the CART
+#'   search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
+#'   forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
+#'   core.
 #' @param joint specifies that all Kwon-Roth conditions should be included in the test, not only those for which the subset A contains only one outcome value. Defaults to TRUE.
 #'
 #' @details
@@ -539,7 +543,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=FALSE,target=NULL,
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
-                 Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),
+                 Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),grfparameters=list(),
                  Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L
 ){
 
@@ -832,6 +836,15 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   spec_Y <- resolve_bin_spec(Ycut, Ysubsets, gridtypeY, !missing(Ysubsets), !missing(gridtypeY), "Ycut", "`Ysubsets`/`gridtypeY`")
   spec_D <- resolve_bin_spec(Dcut, Dsubsets, gridtypeD, !missing(Dsubsets), !missing(gridtypeD), "Dcut", "`Dsubsets`/`gridtypeD`")
   spec_Z <- resolve_bin_spec(Zcut, Zsubsets, gridtypeZ, !missing(Zsubsets), !missing(gridtypeZ), "Zcut", "`Zsubsets`/`gridtypeZ`")
+  if (!is.list(grfparameters) ||
+      (length(grfparameters) && (is.null(names(grfparameters)) || !all(nzchar(names(grfparameters)))))) {
+    stop("`grfparameters` must be a named list of grf arguments.", call. = FALSE)
+  }
+  ## Arguments of one forest: the default number of trees < `grfparameters` (every grf forest) < the forest's
+  ## own list. Nothing from `grfparameters` goes to fixest or rpart.
+  forest_args <- function(num.trees, own) {
+    utils::modifyList(list(num.trees = num.trees), utils::modifyList(grfparameters, own))
+  }
   if (is.null(crossfit)) {
     crossfit <- character()
   } else {
@@ -1986,7 +1999,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     foldname = foldname,
     crossfit = crossfit,
     crossfit_label = "Z",
-    forest_opts = utils::modifyList(list(num.trees = 500L), Zparameters),
+    forest_opts = forest_args(500L, Zparameters),
     fixest_opts = Zparameters,
     x_names = X_names_reuse_for_Z,
     x_prefix = "__xz",
@@ -2143,7 +2156,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       foldname = foldname,
       crossfit = crossfit,
       crossfit_label = "Z",
-      forest_opts = utils::modifyList(list(num.trees = 500L), Zparameters),
+      forest_opts = forest_args(500L, Zparameters),
       fixest_opts = Zparameters,
       x_names = X_names_reuse_for_varZ,
       x_prefix = "__xzv",
@@ -2225,7 +2238,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
         foldname = foldname,
         crossfit = crossfit,
         crossfit_label = "Y",
-        forest_opts = utils::modifyList(list(num.trees = 500L), Yparameters),
+        forest_opts = forest_args(500L, Yparameters),
         fixest_opts = Yparameters,
         x_names = NULL,
         x_prefix = "__xy",
@@ -3192,7 +3205,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
           margins = margins,
           weight_name = weight,
           cluster_name = cluster,
-          forest_opts = utils::modifyList(list(num.trees = 2000L), Cparameters),
+          forest_opts = forest_args(2000L, Cparameters),
           shrink = FALSE
         )
 
@@ -3351,7 +3364,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       crossfit = crossfit,
       crossfit_label = "Q",
 
-      forest_opts = utils::modifyList(list(num.trees = 500L), Qparameters),
+      forest_opts = forest_args(500L, Qparameters),
       fixest_opts = Qparameters,
 
       ## Reuse X_forest_info's FE-residualized columns when X_expr_Q is the
@@ -3398,7 +3411,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       crossfit = crossfit,
       crossfit_label = "Q",
 
-      forest_opts = utils::modifyList(list(num.trees = 500L), Qparameters),
+      forest_opts = forest_args(500L, Qparameters),
       fixest_opts = Qparameters,
 
       x_names = x_names_yres,
@@ -3542,7 +3555,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       weight_name = weight,
       cluster_name = cluster,
 
-      forest_opts = utils::modifyList(list(num.trees = 2000L), Cparameters),
+      forest_opts = forest_args(2000L, Cparameters),
       aipw.clip = aipw.clip,
       aipw.clip.v = aipw.clip.v,
       hajek = identical(stab_mode, "hajek"),
@@ -3578,7 +3591,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       weight_name = weight,
       cluster_name = cluster,
 
-      forest_opts = utils::modifyList(list(num.trees = 2000L), Cparameters),
+      forest_opts = forest_args(2000L, Cparameters),
       aipw.clip = aipw.clip,
       aipw.clip.v = aipw.clip.v,
       hajek = identical(stab_mode, "hajek"),
@@ -3621,7 +3634,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
           margins = margins,
           weight_name = weight,
           cluster_name = cluster,
-          forest_opts = utils::modifyList(list(num.trees = 2000L), Cparameters),
+          forest_opts = forest_args(2000L, Cparameters),
           shrink = need_pvar,
           progress_title = step_bar(lbl_C)
         )
@@ -3642,7 +3655,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
           margins = margins,
           weight_name = weight,
           cluster_name = cluster,
-          forest_opts = utils::modifyList(list(num.trees = 2000L), Cparameters),
+          forest_opts = forest_args(2000L, Cparameters),
           shrink = need_pvar,
           progress_title = step_bar(lbl_C)
         )
@@ -3825,7 +3838,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       out_hat = pr_v, out_hat_o = pr_vo, by = margins, sample_var = "sample", weight = weight,
       cluster = cluster, parametric = FALSE, foldname = NULL,
       crossfit = character(), crossfit_label = "S",
-      forest_opts = utils::modifyList(list(num.trees = 500L), S_opts),
+      forest_opts = forest_args(500L, S_opts),
       fixest_opts = S_opts, x_names = X_names_pr, x_prefix = "__xs",
       keep_x = FALSE, return_residual = FALSE, partial_out_y_fe = TRUE,
       i = pr_rows

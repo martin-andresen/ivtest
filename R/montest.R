@@ -111,6 +111,7 @@
 #'   Exception: when \code{doubly.robust=FALSE} and \code{target=="overlap"}, the propensity is used only
 #'   additively (never as a divisor) in the score for binary instruments, and is deliberately left unclipped so
 #'   the resulting estimate reproduces the classical Frisch-Waugh-Lovell / OLS coefficient exactly -- see \code{target}.
+#'   Neither the \code{priority} sort key nor the \code{miness} check uses the propensity there.
 #'   With \code{"auto"} the clip is \eqn{0.5/\sqrt{n/2}} for \eqn{n} complete rows, between 1e-3 and 0.2 (about 0.022 at n = 1000): an
 #'   estimated propensity closer to 0 or 1 than that is mostly estimation noise at half-sample size, and its inverse
 #'   would dominate the inverse probability weighted scores. The floor on the fitted variance nuisance \eqn{v(X)} stays at 1e-3
@@ -149,7 +150,9 @@
 #'   minimum effective sample size of the inverse probability weights (\eqn{1/e} for \eqn{Z=1}, \eqn{1/(1-e)} for
 #'   \eqn{Z=0}) in each instrument arm of every candidate subgroup, \eqn{(\sum w)^2 / \sum_c (\sum_{i\in c} w_i)^2} with
 #'   \eqn{c} the clusters. It is the number of equally weighted observations the arm is worth: it equals the row count
-#'   when the propensity is flat and is close to 1 when a few rows carry most of the weight. Subgroups without
+#'   when the propensity is flat and is close to 1 when a few rows carry most of the weight. With
+#'   \code{doubly.robust=FALSE} and \code{target="overlap"}, whose score never divides by the propensity, every row has
+#'   weight 1, so the number counts the rows of the arm, adjusted for clustering. Subgroups without
 #'   instrument variation identify nothing and a subgroup whose weight sits on a few rows makes the t-test
 #'   unreliable (it over-rejects), so neither is considered. Replaces the former row and cluster counts
 #'   \code{minarm} and \code{minarm_clusters}.
@@ -159,16 +162,18 @@
 #' @param priority Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
 #'   \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
 #'   effect in the weighted mean that the search and the test use: the user weight, times \eqn{e(1-e)} under
-#'   \code{target = "overlap"} (\code{w = 1} without weights and with \code{target = "all"}, in which case the key is
-#'   \code{pred / v(X)}). With \code{doubly.robust = FALSE} the factor \eqn{e(1-e)} enters for rows with the closed-form
-#'   \code{v(X)} only (see \code{priority.var}); rows whose \code{v(X)} comes from the forest, which then models the
-#'   row-level score, take the user weight. \code{v(X)} is the conditional variance
+#'   \code{target = "overlap"} with \code{doubly.robust = TRUE} (\code{w = 1} without weights and with
+#'   \code{target = "all"}, in which case the key is \code{pred / v(X)}). \code{v(X)} is the conditional variance
 #'   of the centered score. It is analytic for a binary instrument (or instrument margin) with a two-valued \code{Q} and,
 #'   under \code{parametric = TRUE}, for a continuous instrument with a two-valued \code{Q}; otherwise it is
 #'   \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
-#'   \code{fml.varS}, options \code{Sparameters}). An analytic \code{v(X)} is zero where the fitted outcome probabilities
-#'   fall outside (0, 1) in both instrument arms; such a row takes the median of the rest of its margin cell and sample half
-#'   (before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
+#'   \code{fml.varS}, options \code{Sparameters}). With \code{doubly.robust = FALSE} and \code{target = "overlap"} the
+#'   instrument variance cancels from the key, which uses no propensity: for rows with an analytic variance it is
+#'   \code{pred / (w m(1-m))}, with \code{w} the user weight and \eqn{m(1-m)} the outcome variance at the fitted
+#'   \code{Q.hat} (on the range of \code{Q}); rows whose \code{v(X)} comes from the forest, which models the row-level
+#'   score, take the user weight. An analytic \code{v(X)} without a positive value (fitted outcome probabilities outside
+#'   (0, 1): \code{Q.hat} in the case just described, otherwise both instrument arms) takes the median of the rest of its
+#'   margin cell and sample half (before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 #'   to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
 #'   and the key used in the other half uses the \code{v(X)} fit on the search half only. Reported cutoffs
 #'   (\code{tau_cutoff}, grid \code{tau}) are in units of \code{pred / v}. Fixed effects in the formula are partialled out
@@ -191,7 +196,8 @@
 #'   rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 #'   binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 #'   and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
-#'   (the same for both values of \code{doubly.robust}). This avoids the heavy-tailed target of the forest and, with
+#'   (with \code{doubly.robust = FALSE} and \code{target = "overlap"} the key needs only the outcome variance, from
+#'   \code{Q.hat}; see \code{priority}). This avoids the heavy-tailed target of the forest and, with
 #'   fixed effects, the full-sample fixed-effect means of the squared scores. What the other rows get depends on
 #'   \code{parametric}. With \code{parametric = FALSE}, and always for \code{"MW"}, they keep the forest. With
 #'   \code{parametric = TRUE} no forest is fitted: for a continuous instrument and a two-valued \code{Q} (e.g.
@@ -290,24 +296,14 @@
 #'   outcome on the right hand side \code{MW,AHS}.
 #' @param testtype Character string selecting the subset-search routine. Must be
 #'   \code{"forest"} or \code{"CART"}. Default: Forest.
-#' @param fe_rank_adj Logical; if \code{TRUE} (default), degrees of freedom for the
-#'   final cluster-robust test statistics are reduced by the rank of the fixed effects
-#'   (and, under \code{parametric = TRUE}, the rank of the parametric nuisance
-#'   covariates) actually used within each tested cell. This always uses an exact
-#'   computation and affects every reported statistic, regardless of \code{testtype}.
-#' @param fe_rank_conservative Logical; only relevant when \code{testtype = "forest"}.
-#'   Controls the cheap, approximate running fixed-effects-rank formula used purely to
-#'   screen candidate cutoffs during the forest-based search (recomputing the exact
-#'   rank at every candidate would be too slow). \code{TRUE} (default) sums each fixed-
-#'   effect term's running category count independently, which over-counts (and is
-#'   therefore conservative -- smaller effective degrees of freedom, wider intervals)
-#'   whenever multiple fixed-effect terms share or interact categories. \code{FALSE}
-#'   applies a cruder overlap correction that can under-count in the same situation.
-#'   This setting never affects the final reported statistic for whichever cutoff is
-#'   selected -- that value always comes from the exact computation controlled by
-#'   \code{fe_rank_adj} -- only which cutoff the search prefers. Has no effect at all
-#'   under \code{testtype = "CART"}, whose own cutoff search already uses the exact
-#'   computation.
+#' @param fe_rank_adj Logical; if \code{TRUE} (default), degrees of freedom of the
+#'   cluster-robust test statistics are reduced for the nuisances fitted on the rows tested: the fixed effects
+#'   and, under \code{parametric = TRUE}, the parametric nuisance covariates. These are fitted once on all rows
+#'   of a margin cell, so with rank \eqn{K} and \eqn{n} rows in the cell, every row costs \eqn{K/n}. A test of
+#'   the whole cell is charged \eqn{K}, and a subgroup \eqn{K/n} times its rows, in the subgroup search as well
+#'   as in the reported statistics (column \code{dof_rank}). Fixed effects nested in the clusters are not charged.
+#' @param fe_rank_conservative Deprecated and ignored: the subgroup search and the reported statistics charge the
+#'   same degrees of freedom (see \code{fe_rank_adj}).
 #' @param gridpoints Optional integer controlling the number of candidate cutoffs searched
 #'   by the forest-based test. If \code{NULL}, all eligible cutoffs are considered.
 #' @param min_n Integer minimum number of treated and untreated instrument observations
@@ -850,6 +846,9 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## own list. Nothing from `grfparameters` goes to fixest or rpart.
   forest_args <- function(num.trees, own) {
     utils::modifyList(list(num.trees = num.trees), utils::modifyList(grfparameters, own))
+  }
+  if (isFALSE(fe_rank_conservative)) {
+    warning("`fe_rank_conservative` is deprecated and ignored; see `fe_rank_adj`.", call. = FALSE)
   }
   if (is.null(crossfit)) {
     crossfit <- character()
@@ -3882,23 +3881,19 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
   ## `priority`: shrunk (if `shrink`) prediction over the score variance fitted above.
   if (priority) {
-    ## The key is pred / (w * v), with w the weight of the observation's effect in the mean the search and
-    ## test use: the user weight, times e(1 - e) under target = "overlap". Elsewhere that is w_eff. Rows on
-    ## the centered (doubly.robust = FALSE) path weight (Z - e)^2 (divided by v(X) under target = "all")
-    ## times the user weight, whose expectation is that same w; their w_eff holds the row's own (Z - e)^2
-    ## or a second factor v(X) and is not used. e(1 - e) enters with the closed-form score variance only:
-    ## the score-variance forest of the other rows models the row-level score, which under "overlap" is
-    ## already divided by (Z - e)^2.
+    ## The key is pred / (w * v). Elsewhere w is w_eff. Rows on the centered (doubly.robust = FALSE) path
+    ## take the user weight: their w_eff holds the row's own (Z - e)^2 or a second factor v(X) and is not
+    ## used. Under target = "overlap" their analytic variance is replaced by the outcome variance, since
+    ## the instrument variance cancels from the key (see priority_var_outcome()); the score-variance forest
+    ## of the other rows models the row-level score.
     w_pr <- as.numeric(data$w_eff)
     cen <- which(data$use_centered_test)
     if (length(cen)) {
       w_user <- if (is.null(weight)) rep(1, nrow(data)) else as.numeric(data[[weight]])
       w_pr[cen] <- w_user[cen]
       if (identical(target, "overlap")) {
-        ov <- cen[data$pr_closed__[cen]]
-        cl_e <- max(if (is.null(aipw.clip)) 1e-3 else aipw.clip, 1e-6)
-        e_ov <- pmin(pmax(as.numeric(data[[zhat]][ov]), cl_e), 1 - cl_e)
-        w_pr[ov] <- w_user[ov] * e_ov * (1 - e_ov)
+        priority_var_outcome(data, rows = intersect(cen, c(which(data$pr_closed__), pr_filled)), margins = margins,
+                             out_v = pr_v, out_vo = pr_vo)
       }
     }
     w_pr[data$pr_off__] <- 1
@@ -3924,13 +3919,16 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## probability weight in its own arm (1/e for Z = 1, 1/(1-e) for Z = 0): forest_test()/CART_test() only
   ## consider leaves in which the weights of each arm have effective sample size at least `miness`, since a
   ## leaf without instrument variation identifies nothing and a leaf whose weight sits on a few rows makes
-  ## the IPW t-test unreliable.
+  ## the IPW t-test unreliable. The singly robust score under target = "overlap" is a regression slope that
+  ## never divides by the propensity: its rows count equally (the information guard `minvar` below still
+  ## requires instrument variation).
   arm_arg <- NULL
   armw_arg <- NULL
   if (local) {
     data[, .arm := data.table::fifelse(z_use_linear_score %in% TRUE, NA_integer_, as.integer(get(Z) > 0.5))]
     ee__ <- pmin(pmax(as.numeric(data[[zhat]]), aipw.clip), 1 - aipw.clip)
     data[, .armw := data.table::fifelse(.arm == 1L, 1 / ee__, 1 / (1 - ee__))]
+    if (identical(target, "overlap")) data[use_centered_test == TRUE, .armw := 1]
     arm_arg <- ".arm"
     armw_arg <- ".armw"
   }
@@ -3959,7 +3957,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   }
 
   if (!local) res=global_test(data,cluster=cluster,weight="w_eff",scores="scores",margins=margins,pool=poolmargins,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,return_infl=want_joint)
-  if (local && "forest" == testtype) res=forest_test(data,cluster=cluster,weight="w_eff",scores_test=if ("scores_test" %in% names(data)) "scores_test" else NULL,sort_pred=pred_arg,sort_pred_o=pred_o_arg,minsize=minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,x_names=X_forest,pool=poolmargins,select=selectmargins,gridpoints=gridpoints,margins=margins,screen=screen,alpha=alpha,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,fe_rank_conservative = fe_rank_conservative,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,defer_selection=defer_selection)
+  if (local && "forest" == testtype) res=forest_test(data,cluster=cluster,weight="w_eff",scores_test=if ("scores_test" %in% names(data)) "scores_test" else NULL,sort_pred=pred_arg,sort_pred_o=pred_o_arg,minsize=minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,x_names=X_forest,pool=poolmargins,select=selectmargins,gridpoints=gridpoints,margins=margins,screen=screen,alpha=alpha,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,defer_selection=defer_selection)
   if (local && "CART" == testtype) res=CART_test(data, x_names=X_forest,margins=margins,weight="w_eff",cp = cp,maxrankcp = maxrankcp,alpha = alpha,prune = prune,  minsize = minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,screen=screen,cluster=cluster,select=selectmargins,rpart_options=Rparameters,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,tau=tau_arg,v=v_arg,defer_selection=defer_selection)
 
   ## Residuals per unit and block for the joint first stage without instrument controls (see joint_ols()).

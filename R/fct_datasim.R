@@ -26,6 +26,13 @@
 ##    (a Simpson-type artifact that absorbing that FE removes).
 ##    fe_d_strength = 0 (default) = no D-side FE shift, i.e. previous
 ##    behavior.
+##  fe_z_linear: setup "A" with fixed effects, binary Z. If TRUE, P(Z = 1 | FE) is
+##    additive in the fixed effects, 0.5 plus a uniform effect per level, the effects
+##    summing to at most 0.45 in absolute value, so that a linear model of Z with
+##    additive fixed effects is exactly right also with two of them (the default draws
+##    Z by cutting a latent index, which is not additive with two fixed effects).
+##    fe_d_strength and fe_zd_corr act on these level effects as above;
+##    fe_z_strength is not used.
 ##  z_score_expr: optional string overriding setup "B"'s Z-generating
 ##    formula, evaluated the same way alpha_good is -- lets a caller plant
 ##    genuine nonlinearity in Z's true dependence on X (e.g. to test
@@ -60,6 +67,7 @@ fct_datasim <- function(
     fe_d_strength = 0,
     fe_zd_corr = 0,
     z_score_expr = NULL,
+    fe_z_linear = FALSE,
     return_design = FALSE
 ) {
 
@@ -185,7 +193,30 @@ fct_datasim <- function(
   }
 
   if (setup == "A") {
-    if (has_FE1) {
+    if (has_FE1 && fe_z_linear) {
+      if (K != 1L) stop("fe_z_linear requires K = 1")
+
+      amp <- 0.45 / (1 + has_FE2)
+      fe1_u <- stats::runif(nFE1, -1, 1)
+      p_z <- 0.5 + amp * fe1_u[FE1]
+      fe2_u <- if (has_FE2) stats::runif(nFE2, -1, 1) else NULL
+      if (has_FE2) p_z <- p_z + amp * fe2_u[FE2]
+
+      Z <- stats::rbinom(n, size = 1L, prob = p_z)
+
+      ## as below, with the level effect of Z standardized (sd of a uniform on [-1, 1] is 1/sqrt(3))
+      fed <- rep_len(fe_d_strength, 2L)
+
+      shift_from <- function(u, nlev, strength) {
+        if (strength == 0) return(numeric(nlev))
+        strength * (fe_zd_corr * sqrt(3) * u +
+          sqrt(max(0, 1 - fe_zd_corr^2)) * stats::rnorm(nlev))
+      }
+
+      fe1_d_shift <- shift_from(fe1_u, nFE1, fed[1])
+      fe2_d_shift <- if (has_FE2) shift_from(fe2_u, nFE2, fed[2]) else NULL
+
+    } else if (has_FE1) {
       ## Z's marginal distribution shifts by FE group (and, if present, a
       ## second FE group) -- unconditionally correlated with FE, but still
       ## exogenous *within* FE, since nothing else about the DGP depends on

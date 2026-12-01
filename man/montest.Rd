@@ -154,6 +154,7 @@ less severe warning.
 Exception: when \code{doubly.robust=FALSE} and \code{target=="overlap"}, the propensity is used only
 additively (never as a divisor) in the score for binary instruments, and is deliberately left unclipped so
 the resulting estimate reproduces the classical Frisch-Waugh-Lovell / OLS coefficient exactly -- see \code{target}.
+Neither the \code{priority} sort key nor the \code{miness} check uses the propensity there.
 With \code{"auto"} the clip is \eqn{0.5/\sqrt{n/2}} for \eqn{n} complete rows, between 1e-3 and 0.2 (about 0.022 at n = 1000): an
 estimated propensity closer to 0 or 1 than that is mostly estimation noise at half-sample size, and its inverse
 would dominate the inverse probability weighted scores. The floor on the fitted variance nuisance \eqn{v(X)} stays at 1e-3
@@ -201,7 +202,9 @@ for subset search and testing. Default 50.}
 minimum effective sample size of the inverse probability weights (\eqn{1/e} for \eqn{Z=1}, \eqn{1/(1-e)} for
 \eqn{Z=0}) in each instrument arm of every candidate subgroup, \eqn{(\sum w)^2 / \sum_c (\sum_{i\in c} w_i)^2} with
 \eqn{c} the clusters. It is the number of equally weighted observations the arm is worth: it equals the row count
-when the propensity is flat and is close to 1 when a few rows carry most of the weight. Subgroups without
+when the propensity is flat and is close to 1 when a few rows carry most of the weight. With
+\code{doubly.robust=FALSE} and \code{target="overlap"}, whose score never divides by the propensity, every row has
+weight 1, so the number counts the rows of the arm, adjusted for clustering. Subgroups without
 instrument variation identify nothing and a subgroup whose weight sits on a few rows makes the t-test
 unreliable (it over-rejects), so neither is considered. Replaces the former row and cluster counts
 \code{minarm} and \code{minarm_clusters}.}
@@ -274,25 +277,15 @@ outcome on the right hand side \code{MW,AHS}.}
 \item{testtype}{Character string selecting the subset-search routine. Must be
 \code{"forest"} or \code{"CART"}. Default: Forest.}
 
-\item{fe_rank_conservative}{Logical; only relevant when \code{testtype = "forest"}.
-Controls the cheap, approximate running fixed-effects-rank formula used purely to
-screen candidate cutoffs during the forest-based search (recomputing the exact
-rank at every candidate would be too slow). \code{TRUE} (default) sums each fixed-
-effect term's running category count independently, which over-counts (and is
-therefore conservative -- smaller effective degrees of freedom, wider intervals)
-whenever multiple fixed-effect terms share or interact categories. \code{FALSE}
-applies a cruder overlap correction that can under-count in the same situation.
-This setting never affects the final reported statistic for whichever cutoff is
-selected -- that value always comes from the exact computation controlled by
-\code{fe_rank_adj} -- only which cutoff the search prefers. Has no effect at all
-under \code{testtype = "CART"}, whose own cutoff search already uses the exact
-computation.}
+\item{fe_rank_conservative}{Deprecated and ignored: the subgroup search and the reported statistics charge the
+same degrees of freedom (see \code{fe_rank_adj}).}
 
-\item{fe_rank_adj}{Logical; if \code{TRUE} (default), degrees of freedom for the
-final cluster-robust test statistics are reduced by the rank of the fixed effects
-(and, under \code{parametric = TRUE}, the rank of the parametric nuisance
-covariates) actually used within each tested cell. This always uses an exact
-computation and affects every reported statistic, regardless of \code{testtype}.}
+\item{fe_rank_adj}{Logical; if \code{TRUE} (default), degrees of freedom of the
+cluster-robust test statistics are reduced for the nuisances fitted on the rows tested: the fixed effects
+and, under \code{parametric = TRUE}, the parametric nuisance covariates. These are fitted once on all rows
+of a margin cell, so with rank \eqn{K} and \eqn{n} rows in the cell, every row costs \eqn{K/n}. A test of
+the whole cell is charged \eqn{K}, and a subgroup \eqn{K/n} times its rows, in the subgroup search as well
+as in the reported statistics (column \code{dof_rank}). Fixed effects nested in the clusters are not charged.}
 
 \item{gridpoints}{Optional integer controlling the number of candidate cutoffs searched
 by the forest-based test. If \code{NULL}, all eligible cutoffs are considered.}
@@ -316,16 +309,18 @@ testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 \item{priority}{Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
 \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
 effect in the weighted mean that the search and the test use: the user weight, times \eqn{e(1-e)} under
-\code{target = "overlap"} (\code{w = 1} without weights and with \code{target = "all"}, in which case the key is
-\code{pred / v(X)}). With \code{doubly.robust = FALSE} the factor \eqn{e(1-e)} enters for rows with the closed-form
-\code{v(X)} only (see \code{priority.var}); rows whose \code{v(X)} comes from the forest, which then models the
-row-level score, take the user weight. \code{v(X)} is the conditional variance
+\code{target = "overlap"} with \code{doubly.robust = TRUE} (\code{w = 1} without weights and with
+\code{target = "all"}, in which case the key is \code{pred / v(X)}). \code{v(X)} is the conditional variance
 of the centered score. It is analytic for a binary instrument (or instrument margin) with a two-valued \code{Q} and,
 under \code{parametric = TRUE}, for a continuous instrument with a two-valued \code{Q}; otherwise it is
 \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
-\code{fml.varS}, options \code{Sparameters}). An analytic \code{v(X)} is zero where the fitted outcome probabilities
-fall outside (0, 1) in both instrument arms; such a row takes the median of the rest of its margin cell and sample half
-(before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
+\code{fml.varS}, options \code{Sparameters}). With \code{doubly.robust = FALSE} and \code{target = "overlap"} the
+instrument variance cancels from the key, which uses no propensity: for rows with an analytic variance it is
+\code{pred / (w m(1-m))}, with \code{w} the user weight and \eqn{m(1-m)} the outcome variance at the fitted
+\code{Q.hat} (on the range of \code{Q}); rows whose \code{v(X)} comes from the forest, which models the row-level
+score, take the user weight. An analytic \code{v(X)} without a positive value (fitted outcome probabilities outside
+(0, 1): \code{Q.hat} in the case just described, otherwise both instrument arms) takes the median of the rest of its
+margin cell and sample half (before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
 and the key used in the other half uses the \code{v(X)} fit on the search half only. Reported cutoffs
 (\code{tau_cutoff}, grid \code{tau}) are in units of \code{pred / v}. Fixed effects in the formula are partialled out
@@ -345,7 +340,8 @@ described under \code{priority}; it is an error with fixed effects. \code{"model
 rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
-(the same for both values of \code{doubly.robust}). This avoids the heavy-tailed target of the forest and, with
+(with \code{doubly.robust = FALSE} and \code{target = "overlap"} the key needs only the outcome variance, from
+\code{Q.hat}; see \code{priority}). This avoids the heavy-tailed target of the forest and, with
 fixed effects, the full-sample fixed-effect means of the squared scores. What the other rows get depends on
 \code{parametric}. With \code{parametric = FALSE}, and always for \code{"MW"}, they keep the forest. With
 \code{parametric = TRUE} no forest is fitted: for a continuous instrument and a two-valued \code{Q} (e.g.

@@ -293,11 +293,39 @@ priority_var_parametric <- function(data, rows, rest, margins, pooled, out_v, ou
   list(filled = rows[fill], off = rows[off])
 }
 
+## Sort-key variance for the singly robust score under target = "overlap". The tested statistic is a with-intercept
+## slope that never divides by the propensity, and neither does its key: a row adds w v tau to the numerator and
+## w^2 v s2 to its variance, with v = Var(Z|X), so the priority is tau / (w s2) whatever v is. For the rows in `rows`
+## (`Q` two-valued, {a, b}, within the margin cell) writes s2 = (m - a)(b - m), m = Q.hat, to `out_v` and `out_vo`;
+## the caller's weight is the user weight. NA where m is outside (a, b): priority_var_product() then gives the row
+## the median of its margin cell x sample.
+priority_var_outcome <- function(data, rows, margins, out_v, out_vo, qcol = "Q", qhat = "Q.hat") {
+  stopifnot(data.table::is.data.table(data))
+  rows <- as.integer(rows)
+  if (!length(rows)) return(invisible(data))
+  margins <- intersect(as.character(margins), names(data))
+  cell <- if (length(margins)) {
+    data.table::frankv(data[rows, margins, with = FALSE], ties.method = "dense")
+  } else {
+    rep.int(1L, length(rows))
+  }
+  q <- as.numeric(data[[qcol]][rows])
+  st <- data.table::data.table(cell_id = cell, q = q)[
+    , .(a = min(q, na.rm = TRUE), b = max(q, na.rm = TRUE)), keyby = cell_id
+  ]
+  m <- as.numeric(data[[qhat]][rows])
+  s2 <- (m - st$a[cell]) * (st$b[cell] - m)
+  s2[!is.finite(s2) | s2 <= 0] <- NA_real_
+  for (cc in c(out_v, out_vo)) data.table::set(data, i = rows, j = cc, value = s2)
+  invisible(data)
+}
+
 ## For the rows in `rows`, whose score variance is analytic: replaces the pair (variance, weight) of the sort key by
 ## their product, so that priority_te() applies one floor to it. The product V w is split into the noise part
-## P = V w / u, with u the user weight (`weight`; 1 if NULL), in which the factor e(1-e) of the weight cancels that of
-## the closed-form V, and u. A row without a positive finite P (both fitted arm probabilities of Q outside (0, 1), or
-## u = 0) takes the median of the positive P in its margin cell x sample; a cell without any keeps NA, and
+## P = V w / u, with u the user weight (`weight`; 1 if NULL), and u; a factor e(1-e) of the weight cancels that of
+## the closed-form V. A row without a positive finite P (a fitted outcome probability outside (0, 1): both arms for
+## the closed form, Q.hat for priority_var_outcome(); or u = 0) takes the median of the positive P in its margin cell
+## x sample; a cell without any keeps NA, and
 ## priority_te() then ranks it on the prediction. Overwrites the columns `v` and `vo` with P u and `w` with 1.
 priority_var_product <- function(data, rows, v, vo, w, weight = NULL, margins = NULL, sample = "sample") {
   stopifnot(data.table::is.data.table(data))
@@ -616,6 +644,11 @@ CART_test <- function(
   svec <- as.integer(data[[sample_col]])
   stopifnot(all(svec %in% c(1L, 2L)))
 
+  dfcost__ <- fit_df_cost(
+    data, cells = margins, fe_expr = fe_expr, x_vars = x_rank_vars, weight_col = weight_col,
+    cluster_vals = if (!is.null(cluster_col)) data[[cluster_col]] else NULL, fe_rank_adj = fe_rank_adj
+  )
+
   # ---------------- validate select ----------------
 
   if (is.null(select)) select <- character()
@@ -819,15 +852,7 @@ CART_test <- function(
     }
 
     out <- dtg[, {
-      rank_adj <- rank_adj_total(
-        data = data,
-        idx = rowid,
-        fe_expr = fe_expr,
-        x_vars = x_rank_vars,
-        weight_col = weight_col,
-        cluster_vals = if (!is.null(cluster_col)) data[[cluster_col]] else NULL,
-        fe_rank_adj = fe_rank_adj
-      )
+      rank_adj <- df_charge(dfcost__, rowid)
 
       if (isTRUE(use_centering) && all(rp_center, na.rm = FALSE)) {
         o <- crv1_mean(
@@ -950,30 +975,14 @@ CART_test <- function(
           list(
             G = G_here,
             N = N_here,
-            dof_rank = NA_integer_,
+            dof_rank = NA_real_,
             df = NA_real_,
             coef = NA_real_,
             stderr = NA_real_,
             t = NA_real_
           )
         } else {
-          rank_adj <- 0L
-
-          if (isTRUE(fe_rank_adj)) {
-            if (!is.null(fe_expr)) {
-              rank_adj <- fe_rank(
-                data = data,
-                idx = rowid,
-                fe_expr = fe_expr,
-                weight_col = weight_col,
-                cluster_vals = if (!is.null(cluster_col)) data[[cluster_col]] else NULL
-              )$rank
-            }
-            ## Cheap constant stand-in for x_rank() -- see x_rank_const();
-            ## this block runs once per leaf per fit group per direction, far
-            ## too often to afford the exact per-idx qr() computation.
-            rank_adj <- rank_adj + x_rank_const(x_rank_vars, has_FE = !is.null(fe_expr))
-          }
+          rank_adj <- df_charge(dfcost__, rowid)
 
           o <- crv1_mean(
             score = score,
@@ -1273,15 +1282,7 @@ CART_test <- function(
 
     cl <- if (!is.null(cluster_col)) data[[cluster_col]][idx_keep_all] else NULL
 
-    rank_adj <- rank_adj_total(
-      data = data,
-      idx = idx_keep_all,
-      fe_expr = fe_expr,
-      x_vars = x_rank_vars,
-      weight_col = weight_col,
-      cluster_vals = if (!is.null(cluster_col)) data[[cluster_col]] else NULL,
-      fe_rank_adj = fe_rank_adj
-    )
+    rank_adj <- df_charge(dfcost__, idx_keep_all)
 
     job_centered <- use_centering && all(as.logical(data[[center_col]][idx_keep_all]), na.rm = FALSE)
 
@@ -4243,9 +4244,8 @@ fit_models <- function(DT,
 
 ############
 ## ---------------------------------------------------------------------
-## Patch: exclude FE terms nested within the clustering variable from the
-## FE-rank penalty, in both fe_rank() (static/one-shot) and
-## add_running_fe_rank() (training-side running search).
+## FE terms nested within the clustering variable are excluded from the
+## FE-rank penalty in fe_rank().
 ##
 ## WHY: clustering SEs on the same variable you absorb as an FE (or on a
 ## coarser variable that contains it, e.g. cluster = state, FE = county)
@@ -4389,8 +4389,20 @@ fe_rank <- function(data,
 
   ## ---- parse the FE formula into terms -----------------------------------
 
+  ## Several slope variables in one term, `f[x, z]` or `f[[x, z]]`, are one term per variable; only the first of
+  ## `f[x, z]` carries the intercept of f.
+  .split_slopes <- function(term) {
+    if (!is.call(term) || length(term) <= 3L ||
+        !(identical(term[[1L]], as.name("[")) || identical(term[[1L]], as.name("[["))) ||
+        !all(vapply(as.list(term)[-1L], is.symbol, logical(1L)))) {
+      return(list(term))
+    }
+    c(list(call(as.character(term[[1L]]), term[[2L]], term[[3L]])),
+      lapply(as.list(term)[-(1:3)], function(x) call("[[", term[[2L]], x)))
+  }
+
   rhs <- if (inherits(fe_expr, "formula")) fe_expr[[length(fe_expr)]] else fe_expr
-  parsed <- lapply(.split_top(rhs, "+"), .classify_fe_term)
+  parsed <- lapply(unlist(lapply(.split_top(rhs, "+"), .split_slopes), recursive = FALSE), .classify_fe_term)
 
   cat_terms <- list()    # categorical / interacted-categorical terms, in order
   slope_rows <- list()   # locally-adjusted slope-term contributions
@@ -4507,137 +4519,7 @@ fe_rank <- function(data,
 }
 
 
-## ===== 2. add_running_fe_rank() =========================================
-## Same idea, `cluster_vals` is a vector aligned to `DT`'s rows (pass
-## `dt$cl`, which the caller already builds). Any `fe_vars` entry nested
-## within it is dropped BEFORE the running-count columns are built, so it
-## never enters the sum at all -- contributes exactly 0 to
-## `.fe_rank_running`, at every row.
-
-add_running_fe_rank <- function(DT,
-                                fe_expr,
-                                by = NULL,
-                                out = ".fe_rank_running",
-                                conservative = TRUE,
-                                cluster_vals = NULL) {
-  stopifnot(data.table::is.data.table(DT))
-  stopifnot(is.character(out), length(out) == 1L)
-
-  if (is.null(fe_expr)) {
-    DT[, (out) := 0L]
-    return(invisible(DT))
-  }
-
-  by <- unique(as.character(by %||% character()))
-  by <- by[by %in% names(DT)]
-
-  if (!is.null(cluster_vals) && length(cluster_vals) != nrow(DT)) {
-    stop("add_running_fe_rank: `cluster_vals` must have the same length as `DT`.", call. = FALSE)
-  }
-
-  ## Term by term, because the variable of a varying slope (`f[x]`, `f[x1, x2]`, `f[[x]]`) is not a fixed
-  ## effect: counting its distinct values would charge about one parameter per row. As in fe_rank(), `f[x]`
-  ## absorbs the intercept of f (counted once, however often f appears) and one slope per level of f;
-  ## `f[[x]]` only the slopes. Other terms count every variable in them.
-  split_plus <- function(e) {
-    if (is.call(e) && length(e) == 3L && identical(e[[1L]], as.name("+"))) {
-      c(split_plus(e[[2L]]), split_plus(e[[3L]]))
-    } else list(e)
-  }
-  rhs <- if (inherits(fe_expr, "formula")) fe_expr[[length(fe_expr)]] else fe_expr
-  fe_vars <- character(0)
-  slopes <- list()
-  for (term in split_plus(rhs)) {
-    only <- is.call(term) && identical(term[[1L]], as.name("[["))
-    if (is.call(term) && length(term) >= 3L && (only || identical(term[[1L]], as.name("["))) &&
-        all(vapply(as.list(term)[-1L], is.symbol, logical(1)))) {
-      group <- as.character(term[[2L]])
-      if (!only) fe_vars <- c(fe_vars, group)
-      for (x in as.list(term)[-(1:2)]) {
-        slopes[[length(slopes) + 1L]] <- list(group = group, x = as.character(x), only = only)
-      }
-    } else {
-      fe_vars <- c(fe_vars, all.vars(term))
-    }
-  }
-  fe_vars <- unique(fe_vars)
-  fe_vars <- fe_vars[fe_vars %in% names(DT)]
-  slopes <- Filter(function(s) all(c(s$group, s$x) %in% names(DT)), unique(slopes))
-
-  nested_in_cluster <- function(ff) {
-    if (is.null(cluster_vals)) return(FALSE)
-    chk <- data.table::data.table(a = DT[[ff]], b = cluster_vals)
-    data.table::uniqueN(chk) == data.table::uniqueN(DT[[ff]])
-  }
-  fe_vars <- fe_vars[!vapply(fe_vars, nested_in_cluster, logical(1))]
-  slopes <- Filter(function(s) !nested_in_cluster(s$group), slopes)
-
-  if (!length(fe_vars) && !length(slopes)) {
-    DT[, (out) := 0L]
-    return(invisible(DT))
-  }
-
-  ## Running count of unique observed FE values within each by-cell.
-  ## Assumes DT is already sorted in the desired cutoff order.
-  rank_cols <- character(0)
-
-  for (ff in fe_vars) {
-    cc <- paste0(".__rank_seen__", make.names(ff), "__")
-
-    if (length(by)) {
-      DT[
-        ,
-        (cc) := as.integer(!duplicated(.SD[[ff]])),
-        by = by,
-        .SDcols = ff
-      ]
-    } else {
-      DT[, (cc) := as.integer(!duplicated(.SD[[ff]])), .SDcols = ff]
-    }
-
-    if (length(by)) {
-      DT[, (cc) := cumsum(get(cc)), by = by]
-    } else {
-      DT[, (cc) := cumsum(get(cc))]
-    }
-
-    rank_cols <- c(rank_cols, cc)
-  }
-
-  if (!length(rank_cols)) {
-    DT[, (out) := 0L]
-  } else if (conservative) {
-    DT[, (out) := rowSums(.SD), .SDcols = rank_cols]
-  } else {
-    DT[
-      ,
-      (out) := pmax(0L, rowSums(.SD) - length(rank_cols)),
-      .SDcols = rank_cols
-    ]
-  }
-
-  if (length(rank_cols)) DT[, (rank_cols) := NULL]
-
-  ## Slopes: a level of f costs one parameter from the first row that identifies its slope (x takes a second
-  ## value in the level; without the intercept, x is nonzero).
-  for (s in slopes) {
-    cc <- ".__slope_seen__"
-    DT[, (cc) := {
-      x <- .SD[[1L]]
-      first <- which(if (s$only) x != 0 else x != x[!is.na(x)][1L])[1L]
-      seen <- integer(.N)
-      if (!is.na(first)) seen[first] <- 1L
-      seen
-    }, by = c(unique(c(by, s$group))), .SDcols = s$x]
-    if (length(by)) DT[, (cc) := cumsum(get(cc)), by = by] else DT[, (cc) := cumsum(get(cc))]
-    data.table::set(DT, j = out, value = DT[[out]] + DT[[cc]])
-    DT[, (cc) := NULL]
-  }
-
-  invisible(DT)
-}
-
-## ===== 3. x_rank() ========================================================
+## ===== 2. x_rank() ========================================================
 ## Rank of the design matrix implied by the parametric-nuisance covariates
 ## (the union of X_expr_Z's and X_expr_Q's variables, passed in as
 ## `x_vars` -- empty whenever `parametric = FALSE`, since X is genuinely
@@ -4675,23 +4557,7 @@ x_rank <- function(data, idx = NULL, x_vars = NULL, has_FE = FALSE) {
   as.integer(qr(mm)$rank)
 }
 
-## ===== 3b. x_rank_const() =================================================
-## Cheap constant approximation to x_rank(), for use where the exact per-idx
-## qr()-based computation would be evaluated far too often to afford (the
-## training-side cutoff/leaf search in forest_test()/CART_test(), run at
-## every candidate rather than once per final held-out test). X is
-## continuous, so its design-matrix rank is almost always exactly
-## length(x_vars) + (1 for the intercept, when there's no FE to absorb it),
-## the same formula x_rank() itself would return whenever a candidate has
-## more rows than that -- candidates too small for that to hold are already
-## screened out by the G >= minsize check elsewhere. Takes no `data`/`idx`:
-## it does not vary across candidates, so callers compute it once.
-x_rank_const <- function(x_vars, has_FE = FALSE) {
-  if (!length(x_vars)) return(0L)
-  as.integer(length(x_vars) + if (!has_FE) 1L else 0L)
-}
-
-## ===== 4. rank_adj_total() =================================================
+## ===== 3. rank_adj_total() =================================================
 ## Combines fe_rank() and x_rank() into the single `rank_adj` value consumed
 ## by crv1_mean(), gated by the shared `fe_rank_adj` switch. `x_vars` is
 ## already empty whenever `parametric = FALSE`, so this is a no-op then.
@@ -4712,6 +4578,36 @@ rank_adj_total <- function(data, idx, fe_expr, x_vars = NULL, weight_col = NULL,
 
   as.integer(fe_r + x_r)
 }
+
+## ===== 4. fit_df_cost() and df_charge() ====================================
+## The fixed effects and, under parametric = TRUE, the covariates are fitted once on every row of a cell (the
+## margins in `cells`), never again within a tested subgroup. A row therefore costs the rank of that fit divided
+## by the rows of its cell, and a set of rows is charged the sum over them: a whole cell costs its rank K, a
+## subgroup the same K/n per row, so that its variance gets the factor n/(n - K) of the fit that was run. That
+## factor is exact for subgroups made of whole fixed-effect levels and slightly conservative for subgroups that
+## cut across levels. Charging the levels present in a subgroup against its rows would be right only if the
+## nuisances were refit within it.
+fit_df_cost <- function(data, cells = character(), fe_expr = NULL, x_vars = NULL, weight_col = NULL,
+                        cluster_vals = NULL, fe_rank_adj = TRUE) {
+  cost <- numeric(nrow(data))
+  if (!isTRUE(fe_rank_adj) || (is.null(fe_expr) && !length(x_vars)) || !nrow(data)) return(cost)
+  cells <- intersect(as.character(cells), names(data))
+  rows <- if (length(cells)) {
+    split(seq_len(nrow(data)), data.table::frankv(data, cols = cells, ties.method = "dense"))
+  } else {
+    list(seq_len(nrow(data)))
+  }
+  for (idx in rows) {
+    cost[idx] <- rank_adj_total(
+      data = data, idx = idx, fe_expr = fe_expr, x_vars = x_vars, weight_col = weight_col,
+      cluster_vals = cluster_vals, fe_rank_adj = fe_rank_adj
+    ) / length(idx)
+  }
+  cost
+}
+
+## Degrees of freedom of the rows `rows` (rounded so that a whole cell is charged exactly its rank).
+df_charge <- function(cost, rows) round(sum(cost[rows]), 8)
 
 ## One-sided p-value of a t-statistic against the null that the mean is nonnegative. A test whose
 ## numerator and standard error are both exactly 0 (every score in the tested subset is zero, so the
@@ -5666,7 +5562,6 @@ forest_test <- function(
     alpha = 0.05,
     fe_expr = NULL,
     fe_rank_adj = !is.null(fe_expr),
-    fe_rank_conservative = TRUE,
     x_rank_vars = character(0),
     sandwich = NULL,
     center = NULL,
@@ -5866,15 +5761,17 @@ forest_test <- function(
     seq_len(n)
   }
 
+  dfcost__ <- fit_df_cost(
+    data, cells = margins, fe_expr = fe_expr, x_vars = x_rank_vars, weight_col = weight_col,
+    cluster_vals = clv, fe_rank_adj = fe_rank_adj
+  )
+
   if (!is.null(arm)) stopifnot(as.character(arm) %in% names(data))
   armv <- if (!is.null(arm)) as.integer(data[[as.character(arm)]]) else rep(NA_integer_, n)
   armwv <- if (!is.null(arm_weight)) as.numeric(data[[as.character(arm_weight)]]) else rep(NA_real_, n)
   infozv <- if (!is.null(infoz)) as.numeric(data[[as.character(infoz)]]) else rep(NA_real_, n)
   infodv <- if (!is.null(infod)) as.numeric(data[[as.character(infod)]]) else rep(NA_real_, n)
 
-  fe_vars_needed <- if (!is.null(fe_expr)) unique(all.vars(fe_expr)) else character(0)
-  fe_vars_needed <- fe_vars_needed[fe_vars_needed %in% names(data)]
-  fe_dt_full <- if (length(fe_vars_needed)) data[, ..fe_vars_needed] else NULL
 
 
   percentile_indices <- function(w, k) {
@@ -5961,7 +5858,8 @@ forest_test <- function(
       armw   = armwv[idx],
       infoz  = infozv[idx],
       infod  = infodv[idx],
-      rid    = seq_along(idx)
+      rid    = seq_along(idx),
+      dfcost = dfcost__[idx]
     )
     if (isTRUE(cell_centered)) {
       dt[, `:=`(V = V, U = U, sw = sw)]
@@ -5975,37 +5873,10 @@ forest_test <- function(
       }
     }
 
-    if (!is.null(fe_dt_full)) {
-      dt[, (fe_vars_needed) := fe_dt_full[idx]]
-    }
-
     data.table::setorder(dt, sample, pred)
 
-    if (isTRUE(fe_rank_adj)) {
-      if (!is.null(fe_expr)) {
-        add_running_fe_rank(
-          DT = dt,
-          fe_expr = fe_expr,
-          by = "sample",
-          out = ".fe_rank_running",
-          conservative = fe_rank_conservative,
-          cluster_vals = dt$cl
-        )
-      } else {
-        dt[, .fe_rank_running := 0L]
-      }
-
-      ## Cheap constant stand-in for x_rank() on this training-side (grid-
-      ## search) path: recomputing the exact qr()-based rank at every
-      ## candidate cutoff would be far too expensive here. X is continuous,
-      ## so its column rank is almost always exactly length(x_rank_vars) + (1
-      ## for the intercept, when there's no FE to absorb it) -- see
-      ## x_rank_const(). Gated on fe_rank_adj to match rank_adj_total()'s
-      ## own gating on the test side.
-      dt[, .fe_rank_running := .fe_rank_running + x_rank_const(x_rank_vars, has_FE = !is.null(fe_expr))]
-    } else {
-      dt[, .fe_rank_running := 0L]
-    }
+    ## Degrees of freedom of every candidate prefix (see fit_df_cost()), as on the test side.
+    dt[, .df_running := round(kcumsum(dfcost), 8), by = sample]
 
     dt[, N := seq_len(.N), by = sample]
     dt[, arm_ok := arm_ok_prefix(arm, cl, armw, miness, infoz, infod, minvar), by = sample]
@@ -6151,12 +6022,12 @@ forest_test <- function(
 
       ## One extra parameter (the local intercept) is estimated at every
       ## cutoff here, matching crv1_mean(center=TRUE)'s rank_adj + 1. The
-      ## covariate-rank penalty (folded into .fe_rank_running via
-      ## x_rank_const()) is charged against the running row count N, not
+      ## nuisance-rank penalty (.df_running) is charged against the running
+      ## row count N, not
       ## the running cluster count G -- see crv1_mean()'s matching comment
       ## for why (matches fixest/Stata's default ssc(adj=TRUE,
       ## cluster.adj=TRUE) cluster-robust correction).
-      dt[, df := (G - 1) * (N - 1 - .fe_rank_running - 1L) / (N - 1)]
+      dt[, df := (G - 1) * (N - 1 - .df_running - 1L) / (N - 1)]
 
       dt[, se := NA_real_]
       dt[
@@ -6221,7 +6092,7 @@ forest_test <- function(
 
       ## Same fixest/Stata-style ssc correction as the centered branch
       ## above -- the rank penalty is charged against N, not G.
-      dt[, df := (G - 1) * (N - 1 - .fe_rank_running) / (N - 1)]
+      dt[, df := (G - 1) * (N - 1 - .df_running) / (N - 1)]
 
       dt[, se := NA_real_]
 
@@ -6290,7 +6161,7 @@ forest_test <- function(
 
     res <- dt[elig, .SD[which.min(t_stat)], by = sample,
               .SDcols = c("G", "N", "m", "se", "t_stat", "pred",
-                          ".fe_rank_running", "df")]
+                          ".df_running", "df")]
     ## Cluster-level influence of each chosen train statistic (for cross-cell covariances).
     ## infl_g = (sum over g's rows up to the cutoff of a - m*bsand) / SW  (uncentered), or
     ## M_g / varden (centered); sum_g infl_g^2 * G/df == se^2.
@@ -6352,7 +6223,7 @@ forest_test <- function(
       sample = res$sample,
       G = res$G,
       N = res$N,
-      dof_rank = res$.fe_rank_running,
+      dof_rank = res$.df_running,
       df = res$df,
       coef = res$m,
       stderr = res$se,
@@ -6573,15 +6444,7 @@ forest_test <- function(
   ## First build the valid final tests.
   ## In sample_pool_after_margin_select mode this is intentionally sample-specific.
   if (length(test_by) == 0L) {
-    rank_adj <- rank_adj_total(
-      data = data,
-      idx = dt_test$rowid,
-      fe_expr = fe_expr,
-      x_vars = x_rank_vars,
-      weight_col = weight_col,
-      cluster_vals = clv,
-      fe_rank_adj = fe_rank_adj
-    )
+    rank_adj <- df_charge(dfcost__, dt_test$rowid)
 
     o <- run_test_moment(
       score = dt_test$score, w = dt_test$w, w_sandwich = dt_test$w_sandwich, cl = dt_test$cl,
@@ -6616,15 +6479,7 @@ forest_test <- function(
 
   } else {
     test_out <- dt_test[, {
-      rank_adj <- rank_adj_total(
-        data = data,
-        idx = rowid,
-        fe_expr = fe_expr,
-        x_vars = x_rank_vars,
-        weight_col = weight_col,
-        cluster_vals = clv,
-        fe_rank_adj = fe_rank_adj
-      )
+      rank_adj <- df_charge(dfcost__, rowid)
 
       o <- run_test_moment(
         score = score, w = w, w_sandwich = w_sandwich, cl = cl,
@@ -6694,15 +6549,7 @@ forest_test <- function(
     pool_key <- intersect(setdiff(test_by, sample_col), names(test_out))
 
     test_out_pool <- dt_test[, {
-      rank_adj <- rank_adj_total(
-        data = data,
-        idx = rowid,
-        fe_expr = fe_expr,
-        x_vars = x_rank_vars,
-        weight_col = weight_col,
-        cluster_vals = clv,
-        fe_rank_adj = fe_rank_adj
-      )
+      rank_adj <- df_charge(dfcost__, rowid)
 
       o <- run_test_moment(
         score = score, w = w, w_sandwich = w_sandwich, cl = cl,
@@ -6766,15 +6613,7 @@ forest_test <- function(
         )
 
         test_out_pool <- dt_common[, {
-          rank_adj <- rank_adj_total(
-            data = data,
-            idx = rowid,
-            fe_expr = fe_expr,
-            x_vars = x_rank_vars,
-            weight_col = weight_col,
-            cluster_vals = clv,
-            fe_rank_adj = fe_rank_adj
-          )
+          rank_adj <- df_charge(dfcost__, rowid)
 
           o <- run_test_moment(
             score = score, w = w, w_sandwich = w_sandwich, cl = cl,
@@ -6836,9 +6675,7 @@ forest_test <- function(
     by_cols = test_by,
     sample_col = sample_col,
     crv1_mean_fun = crv1_mean,
-    fe_expr = fe_expr,
-    fe_rank_adj = fe_rank_adj,
-    x_rank_vars = x_rank_vars,
+    dfcost = dfcost__,
     weight_col = weight_col,
     wv_sandwich = wv_sandwich,
     resid_treat_v = if (can_recenter || use_centering) resid_treat_v else NULL,
@@ -6996,9 +6833,7 @@ global_means_crv1 <- function(
     by_cols = character(),
     sample_col = "sample",
     crv1_mean_fun,
-    fe_expr = NULL,
-    fe_rank_adj = !is.null(fe_expr),
-    x_rank_vars = character(0),
+    dfcost,
     weight_col = NULL,
     wv_sandwich = NULL,
     resid_treat_v = NULL,
@@ -7080,12 +6915,6 @@ global_means_crv1 <- function(
     rp_center = if (isTRUE(use_centering)) as.logical(center_v) else FALSE
   )]
 
-  rank_for_rows <- function(rowid,cl_vals) {
-    rank_adj_total(
-      data = data, idx = rowid, fe_expr = fe_expr, x_vars = x_rank_vars,
-      weight_col = weight_col, cluster_vals = cl_vals, fe_rank_adj = fe_rank_adj
-    )
-  }
 
   run_moment <- function(score, w, w_sandwich, cl, rank_adj,
                          rp_resid_treat, rp_resid_outcome, rp_tau, rp_v, rp_sw, rp_center) {
@@ -7112,7 +6941,7 @@ global_means_crv1 <- function(
   }
 
   if (length(by_cols) == 0L) {
-    rank_adj <- rank_for_rows(dt_all$rowid,clv)
+    rank_adj <- df_charge(dfcost, dt_all$rowid)
 
     o <- run_moment(
       dt_all$score, dt_all$w, dt_all$w_sandwich, dt_all$cl, rank_adj,
@@ -7137,7 +6966,7 @@ global_means_crv1 <- function(
 
   } else {
     global_dt <- dt_all[, {
-      rank_adj <- rank_for_rows(rowid,clv)
+      rank_adj <- df_charge(dfcost, rowid)
 
       o <- run_moment(
         score, w, w_sandwich, cl, rank_adj,
@@ -7227,9 +7056,8 @@ global_test <- function(
     clv = clv,
     by_cols = by_cols,
     crv1_mean_fun = crv1_mean,
-    fe_expr = fe_expr,
-    fe_rank_adj = fe_rank_adj,
-    x_rank_vars = x_rank_vars,
+    dfcost = fit_df_cost(data, cells = margins, fe_expr = fe_expr, x_vars = x_rank_vars, weight_col = weight_col,
+                         cluster_vals = clv, fe_rank_adj = fe_rank_adj),
     weight_col = weight_col,
     wv_sandwich = if (!is.null(sandwich)) as.numeric(data[[sandwich]]) else NULL,
     resid_treat_v = if (can_recenter || use_centering) as.numeric(data[[resid_treat]]) else NULL,

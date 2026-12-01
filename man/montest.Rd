@@ -144,9 +144,11 @@ scores when augmented inverse-probability weighted scores are constructed and wh
 binary-instrument scores (see \code{stabilize.scores}).
 Also used, for the continuous representation (a genuinely multivalued instrument, \code{linearZ=TRUE}, or any
 binary instrument estimated with fixed effects), to floor the fitted conditional-variance nuisance \eqn{v(X)}
-at \code{aipw.clip} times a pooled variance scale. In both cases a structurally invalid value (a propensity
-outside \eqn{[0,1]}, or a variance below 0) is clipped to \code{[aipw.clip, 1-aipw.clip]} (or floored at
-\code{aipw.clip} for a variance) and triggers its own warning distinguishing it from an ordinary near-boundary
+at a relative floor times the (weighted) mean variance of the group, and likewise the row-level
+\eqn{(Z-\hat Z)^2} used with \code{doubly.robust=FALSE} and \code{target="overlap"}. That relative floor is a
+numeric \code{aipw.clip} itself, and 0.05 under \code{"auto"}. In both cases a structurally invalid value (a propensity
+outside \eqn{[0,1]}, or a variance below 0) is clipped to \code{[aipw.clip, 1-aipw.clip]} (or raised to the
+variance floor) and triggers its own warning distinguishing it from an ordinary near-boundary
 clip, since a value actually outside the valid range indicates nuisance misspecification for that row
 specifically -- rather than stopping outright, which would discard every other row's valid result along with
 it. Values merely close to the boundary (already inside the valid range) are clipped with a separate,
@@ -157,8 +159,8 @@ the resulting estimate reproduces the classical Frisch-Waugh-Lovell / OLS coeffi
 Neither the \code{priority} sort key nor the \code{miness} check uses the propensity there.
 With \code{"auto"} the clip is \eqn{0.5/\sqrt{n/2}} for \eqn{n} complete rows, between 1e-3 and 0.2 (about 0.022 at n = 1000): an
 estimated propensity closer to 0 or 1 than that is mostly estimation noise at half-sample size, and its inverse
-would dominate the inverse probability weighted scores. The floor on the fitted variance nuisance \eqn{v(X)} stays at 1e-3
-in that case; a numeric value sets both.}
+would dominate the inverse probability weighted scores. The relative floor on the variance is 0.05 in that case,
+whatever the sample size; a numeric value sets both.}
 
 \item{drop_singletons}{Logical, default TRUE. If \code{TRUE} and fixed effects are
 present, observations belonging to a fixed-effect "singleton" (an FE level with only
@@ -304,7 +306,7 @@ testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 \code{"yval"}, \code{"condition"}, \code{"equation"},
 \code{"block"} (seqtest), \code{"all"} and \code{"none"}. The default is no selection: \code{condition} and \code{block} appear in neither \code{pool} nor \code{select}, so each condition and block is tested on its own and the tests are corrected as one family (Holm). A margin cannot appear in both \code{pool} and \code{select}. Relevant margins that appear in neither are all tested, and tests are corrected for multiple testing.}
 
-\item{shrink}{Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage. Only the sort order of the search changes: the scores and the held-out test use the unshrunk predictions.}
+\item{shrink}{Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage. The prior mean and variance of the effects, per margin cell and sample half, are weighted by the user weights (not by the target weights). Only the sort order of the search changes: the scores and the held-out test use the unshrunk predictions.}
 
 \item{priority}{Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
 \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
@@ -317,8 +319,12 @@ under \code{parametric = TRUE}, for a continuous instrument with a two-valued \c
 \code{fml.varS}, options \code{Sparameters}). With \code{doubly.robust = FALSE} and \code{target = "overlap"} the
 instrument variance cancels from the key, which uses no propensity: for rows with an analytic variance it is
 \code{pred / (w m(1-m))}, with \code{w} the user weight and \eqn{m(1-m)} the outcome variance at the fitted
-\code{Q.hat} (on the range of \code{Q}); rows whose \code{v(X)} comes from the forest, which models the row-level
-score, take the user weight. An analytic \code{v(X)} without a positive value (fitted outcome probabilities outside
+\code{Q.hat} (on the range of \code{Q}). Under \code{doubly.robust = FALSE} the forest, too, targets the variance of
+the with-intercept slope that is tested instead of the row-level score. With \eqn{V = Z - \hat Z},
+\eqn{\epsilon} the outcome residual net of \eqn{\tau(X) V} and \code{w} the user weight, the key is
+\code{pred / (w s(X))}: under \code{target = "overlap"} the forest regresses \eqn{\epsilon^2} with weights
+\eqn{w V^2}, so \eqn{s = E[V^2\epsilon^2|X] / E[V^2|X]}; under \code{target = "all"} it regresses
+\eqn{(V\epsilon / v)^2}, with \eqn{v = Var(Z|X)}. An analytic \code{v(X)} without a positive value (fitted outcome probabilities outside
 (0, 1): \code{Q.hat} in the case just described, otherwise both instrument arms) takes the median of the rest of its
 margin cell and sample half (before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
@@ -335,8 +341,9 @@ Forest variances and the weight \code{w} are floored separately; for an analytic
 product \code{w v(X)}.}
 
 \item{priority.var}{Character, \code{"model"} (default) or \code{"scores"}. With \code{priority = TRUE}, how the score
-variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest on the squared centered scores
-described under \code{priority}; it is an error with fixed effects. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
+variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest
+described under \code{priority} (on the squared centered scores, or its \code{doubly.robust = FALSE} form); it is
+an error with fixed effects. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
 rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}

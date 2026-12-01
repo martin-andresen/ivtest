@@ -320,6 +320,41 @@ priority_var_outcome <- function(data, rows, margins, out_v, out_vo, qcol = "Q",
   invisible(data)
 }
 
+## Target and weights of the score-variance forest, for the rows in `rows`; writes `out_y` and returns the name of the
+## weight column to fit with. Rows with a doubly robust or "MW" score: target (scores - pred)^2, the user weight u.
+## Rows on the centered (doubly.robust = FALSE) path are tested as a with-intercept slope, a row adding w (V - Vbar) eps
+## to its moment, with V = Z - Z.hat (`resid_treat`) and eps = Q - m - pred V (m = Q.hat, from `resid_outcome`); their
+## per-row score is a ratio the test never uses. The forest estimates the s in their key pred / (u s):
+## - target = "all" (w = u / v, `v` = Var(Z|X)): target (V eps / v)^2, weight u, so s = E[V^2 eps^2] / v^2.
+## - target = "overlap" (w = u, key pred v / (u E[V^2 eps^2])): target eps^2, weight u V^2 (written to `out_w`), so
+##   s = E[V^2 eps^2] / E[V^2] without a model of v and without dividing by V. The weight is floored away from zero,
+##   which would drop rows from the fixed-effect partialling.
+## Without such rows under "overlap" the user's `weight` is returned unchanged and `out_w` is not created.
+priority_forest_target <- function(data, rows, target, out_y, out_w, weight = NULL, scores = "scores",
+                                   pred = "pred", center = "use_centered_test", resid_treat = ".resid_treat",
+                                   resid_outcome = ".resid_outcome", v = "scores_v") {
+  stopifnot(data.table::is.data.table(data))
+  rows <- as.integer(rows)
+  data.table::set(data, j = out_y, value = NA_real_)
+  if (!length(rows)) return(weight)
+  cen <- data[[center]][rows] %in% TRUE
+  y <- (as.numeric(data[[scores]][rows]) - as.numeric(data[[pred]][rows]))^2
+  if (any(cen)) {
+    ic <- rows[cen]
+    V <- as.numeric(data[[resid_treat]][ic])
+    eps <- as.numeric(data[[resid_outcome]][ic]) - as.numeric(data[[pred]][ic]) * V
+    y[cen] <- if (identical(target, "overlap")) eps^2 else (V * eps / as.numeric(data[[v]][ic]))^2
+  }
+  data.table::set(data, i = rows, j = out_y, value = y)
+  if (!any(cen) || !identical(target, "overlap")) return(weight)
+  w <- if (is.null(weight)) rep(1, length(rows)) else as.numeric(data[[weight]][rows])
+  w[cen] <- w[cen] * pmax(V^2, 1e-8 * mean(V^2, na.rm = TRUE))
+  w[!is.finite(w)] <- 0
+  data.table::set(data, j = out_w, value = if (is.null(weight)) 1 else as.numeric(data[[weight]]))
+  data.table::set(data, i = rows, j = out_w, value = w)
+  out_w
+}
+
 ## For the rows in `rows`, whose score variance is analytic: replaces the pair (variance, weight) of the sort key by
 ## their product, so that priority_te() applies one floor to it. The product V w is split into the noise part
 ## P = V w / u, with u the user weight (`weight`; 1 if NULL), and u; a factor e(1-e) of the weight cancels that of

@@ -101,9 +101,11 @@
 #'   binary-instrument scores (see \code{stabilize.scores}).
 #'   Also used, for the continuous representation (a genuinely multivalued instrument, \code{linearZ=TRUE}, or any
 #'   binary instrument estimated with fixed effects), to floor the fitted conditional-variance nuisance \eqn{v(X)}
-#'   at \code{aipw.clip} times a pooled variance scale. In both cases a structurally invalid value (a propensity
-#'   outside \eqn{[0,1]}, or a variance below 0) is clipped to \code{[aipw.clip, 1-aipw.clip]} (or floored at
-#'   \code{aipw.clip} for a variance) and triggers its own warning distinguishing it from an ordinary near-boundary
+#'   at a relative floor times the (weighted) mean variance of the group, and likewise the row-level
+#'   \eqn{(Z-\hat Z)^2} used with \code{doubly.robust=FALSE} and \code{target="overlap"}. That relative floor is a
+#'   numeric \code{aipw.clip} itself, and 0.05 under \code{"auto"}. In both cases a structurally invalid value (a propensity
+#'   outside \eqn{[0,1]}, or a variance below 0) is clipped to \code{[aipw.clip, 1-aipw.clip]} (or raised to the
+#'   variance floor) and triggers its own warning distinguishing it from an ordinary near-boundary
 #'   clip, since a value actually outside the valid range indicates nuisance misspecification for that row
 #'   specifically -- rather than stopping outright, which would discard every other row's valid result along with
 #'   it. Values merely close to the boundary (already inside the valid range) are clipped with a separate,
@@ -114,8 +116,8 @@
 #'   Neither the \code{priority} sort key nor the \code{miness} check uses the propensity there.
 #'   With \code{"auto"} the clip is \eqn{0.5/\sqrt{n/2}} for \eqn{n} complete rows, between 1e-3 and 0.2 (about 0.022 at n = 1000): an
 #'   estimated propensity closer to 0 or 1 than that is mostly estimation noise at half-sample size, and its inverse
-#'   would dominate the inverse probability weighted scores. The floor on the fitted variance nuisance \eqn{v(X)} stays at 1e-3
-#'   in that case; a numeric value sets both.
+#'   would dominate the inverse probability weighted scores. The relative floor on the variance is 0.05 in that case,
+#'   whatever the sample size; a numeric value sets both.
 #' @param drop_singletons Logical, default TRUE. If \code{TRUE} and fixed effects are
 #'   present, observations belonging to a fixed-effect "singleton" (an FE level with only
 #'   one observation -- possibly only after removing other singletons in a different FE
@@ -158,7 +160,7 @@
 #'   \code{minarm} and \code{minarm_clusters}.
 #' @param minsize Integer minimum effective sample size or minimum cluster count required
 #'   for subset search and testing. Default 50.
-#' @param shrink Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage. Only the sort order of the search changes: the scores and the held-out test use the unshrunk predictions.
+#' @param shrink Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage. The prior mean and variance of the effects, per margin cell and sample half, are weighted by the user weights (not by the target weights). Only the sort order of the search changes: the scores and the held-out test use the unshrunk predictions.
 #' @param priority Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
 #'   \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
 #'   effect in the weighted mean that the search and the test use: the user weight, times \eqn{e(1-e)} under
@@ -170,8 +172,12 @@
 #'   \code{fml.varS}, options \code{Sparameters}). With \code{doubly.robust = FALSE} and \code{target = "overlap"} the
 #'   instrument variance cancels from the key, which uses no propensity: for rows with an analytic variance it is
 #'   \code{pred / (w m(1-m))}, with \code{w} the user weight and \eqn{m(1-m)} the outcome variance at the fitted
-#'   \code{Q.hat} (on the range of \code{Q}); rows whose \code{v(X)} comes from the forest, which models the row-level
-#'   score, take the user weight. An analytic \code{v(X)} without a positive value (fitted outcome probabilities outside
+#'   \code{Q.hat} (on the range of \code{Q}). Under \code{doubly.robust = FALSE} the forest, too, targets the variance of
+#'   the with-intercept slope that is tested instead of the row-level score. With \eqn{V = Z - \hat Z},
+#'   \eqn{\epsilon} the outcome residual net of \eqn{\tau(X) V} and \code{w} the user weight, the key is
+#'   \code{pred / (w s(X))}: under \code{target = "overlap"} the forest regresses \eqn{\epsilon^2} with weights
+#'   \eqn{w V^2}, so \eqn{s = E[V^2\epsilon^2|X] / E[V^2|X]}; under \code{target = "all"} it regresses
+#'   \eqn{(V\epsilon / v)^2}, with \eqn{v = Var(Z|X)}. An analytic \code{v(X)} without a positive value (fitted outcome probabilities outside
 #'   (0, 1): \code{Q.hat} in the case just described, otherwise both instrument arms) takes the median of the rest of its
 #'   margin cell and sample half (before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 #'   to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
@@ -191,8 +197,9 @@
 #' @param minvar Numeric in [0, 1), default 0.05. Information guard of the subgroup search (local tests only): a candidate subgroup is eligible only if, within it, the mean squared instrument residual \code{(Z - Z.hat)^2} and the mean squared treatment residual are each at least \code{minvar} times their pooled means. It rules out leaves in which the covariates all but determine the instrument or the treatment (for example a cell-level covariate identifying a cell-level instrument), where dividing by a near-zero conditional variance turns numerical noise into an arbitrarily large t-statistic. \code{0} switches the guard off.
 #' @param pvalue Character, \code{"t"} (default) or \code{"normal"}. How raw p-values are computed from the t-statistics: Student t with the test's own degrees of freedom (the cluster/rank-based \code{df} reported in the results; rows without a finite df fall back to the normal), or the standard normal.
 #' @param priority.var Character, \code{"model"} (default) or \code{"scores"}. With \code{priority = TRUE}, how the score
-#'   variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest on the squared centered scores
-#'   described under \code{priority}; it is an error with fixed effects. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
+#'   variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest
+#'   described under \code{priority} (on the squared centered scores, or its \code{doubly.robust = FALSE} form); it is
+#'   an error with fixed effects. \code{"model"} instead computes \code{v(X)} in closed form, without a forest, for
 #'   rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 #'   binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 #'   and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
@@ -1404,8 +1411,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
   ## Propensity clip. "auto": 0.5 / sqrt(n / 2), n = complete rows, at least 1e-3 and at most 0.2 -- an
   ## estimated propensity closer to 0 or 1 than about that is mostly noise at half-sample size n / 2, and its
-  ## inverse would dominate the IPW scores. The floor on the fitted variance nuisance keeps its old value
-  ## (1e-3), so designs with a continuous instrument or fixed effects are unaffected by the sample size.
+  ## inverse would dominate the IPW scores. The floor on the variance nuisance, relative to its mean
+  ## (see make_scores_vec()), is 0.05 whatever the sample size.
   aipw.clip.v <- if (aipw.clip_auto) 0.05 else aipw.clip
   if (aipw.clip_auto) aipw.clip <- min(0.2, max(1e-3, 0.5 / sqrt(nrow(data) / 2)))
 
@@ -3829,8 +3836,11 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
         }
       }
     }
-    data[, (pr_target) := NA_real_]
-    data[pr_rows, (pr_target) := (scores - pred)^2]
+    ## Squared centered score, or for rows tested as a with-intercept slope (doubly.robust = FALSE) the
+    ## target and weights that give the variance of their key, see priority_forest_target().
+    pr_weight <- priority_forest_target(
+      data, rows = pr_rows, target = target, out_y = pr_target, out_w = "priority_forest_w__", weight = weight
+    )
     X_expr_pr <- if (is.null(X_expr_varS)) X_expr_forest else X_expr_varS
     ## Same covariates as the causal forest (the default) and no fixed effects, or a search on
     ## residualized covariates: reuse its columns. Otherwise the variance model residualizes its own,
@@ -3841,7 +3851,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     ## One forest per half: out-of-bag `pr_v` for its own rows, `pr_vo` for the other half's rows.
     if (length(pr_rows)) estimate_conditional_mean(
       DT = data, y_name = pr_target, x_expr = X_expr_pr, fe_expr = FE_expr,
-      out_hat = pr_v, out_hat_o = pr_vo, by = margins, sample_var = "sample", weight = weight,
+      out_hat = pr_v, out_hat_o = pr_vo, by = margins, sample_var = "sample", weight = pr_weight,
       cluster = cluster, parametric = FALSE, foldname = NULL,
       crossfit = character(), crossfit_label = "S",
       forest_opts = forest_args(500L, S_opts),
@@ -3850,7 +3860,9 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       i = pr_rows
     )
     for (cc in c(pr_v, pr_vo)) if (!(cc %in% names(data))) data[, (cc) := NA_real_]
-    data[, intersect(c(pr_target, paste0(pr_target, c(".sp_hat", ".sp_hat_o"))), names(data)) := NULL]
+    pr_tmp <- intersect(c(pr_target, paste0(pr_target, c(".sp_hat", ".sp_hat_o")), "priority_forest_w__"),
+                        names(data))
+    data[, (pr_tmp) := NULL]
   }
 
   ###EMPIRICAL BAYES SHRINKAGE IF SHRINK>0 #######
@@ -3873,6 +3885,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       pred_out_var = "pred_o_var",
       margins      = margins,
       sample       = "sample",
+      weight       = weight,
       gamma        = shrink,
       out_pred     = key_pred,
       out_pred_out = key_pred_o
@@ -3884,8 +3897,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     ## The key is pred / (w * v). Elsewhere w is w_eff. Rows on the centered (doubly.robust = FALSE) path
     ## take the user weight: their w_eff holds the row's own (Z - e)^2 or a second factor v(X) and is not
     ## used. Under target = "overlap" their analytic variance is replaced by the outcome variance, since
-    ## the instrument variance cancels from the key (see priority_var_outcome()); the score-variance forest
-    ## of the other rows models the row-level score.
+    ## the instrument variance cancels from the key (see priority_var_outcome()); the variance forest of
+    ## the other rows is fitted to the matching quantity (see priority_forest_target()).
     w_pr <- as.numeric(data$w_eff)
     cen <- which(data$use_centered_test)
     if (length(cen)) {

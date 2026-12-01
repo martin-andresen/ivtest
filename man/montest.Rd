@@ -311,7 +311,7 @@ testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 \code{"yval"}, \code{"condition"}, \code{"equation"},
 \code{"block"} (seqtest), \code{"all"} and \code{"none"}. The default is no selection: \code{condition} and \code{block} appear in neither \code{pool} nor \code{select}, so each condition and block is tested on its own and the tests are corrected as one family (Holm). A margin cannot appear in both \code{pool} and \code{select}. Relevant margins that appear in neither are all tested, and tests are corrected for multiple testing.}
 
-\item{shrink}{Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage}
+\item{shrink}{Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage. Only the sort order of the search changes: the scores and the held-out test use the unshrunk predictions.}
 
 \item{priority}{Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
 \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
@@ -320,8 +320,12 @@ effect in the weighted mean that the search and the test use: the user weight, t
 \code{pred / v(X)}). With \code{doubly.robust = FALSE} the factor \eqn{e(1-e)} enters for rows with the closed-form
 \code{v(X)} only (see \code{priority.var}); rows whose \code{v(X)} comes from the forest, which then models the
 row-level score, take the user weight. \code{v(X)} is the conditional variance
-of the scores around the predicted effect, \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
-\code{fml.varS}, options \code{Sparameters}). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
+of the centered score. It is analytic for a binary instrument (or instrument margin) with a two-valued \code{Q} and,
+under \code{parametric = TRUE}, for a continuous instrument with a two-valued \code{Q}; otherwise it is
+\eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
+\code{fml.varS}, options \code{Sparameters}). An analytic \code{v(X)} is zero where the fitted outcome probabilities
+fall outside (0, 1) in both instrument arms; such a row takes the median of the rest of its margin cell and sample half
+(before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
 and the key used in the other half uses the \code{v(X)} fit on the search half only. Reported cutoffs
 (\code{tau_cutoff}, grid \code{tau}) are in units of \code{pred / v}. Fixed effects in the formula are partialled out
@@ -331,7 +335,9 @@ Only with covariates and \code{testtype = "forest"}.}
 
 \item{priority.floor}{Numeric in (0, 1], default 0.01. With \code{priority = TRUE}, the estimated score variance is floored
 at this fraction of its median (positive values, within each margin cell and sample half) before dividing, so that
-non-positive or tiny fitted variances cannot produce infinite or sign-flipped sort keys. Non-finite values are set to the median.}
+non-positive or tiny fitted variances cannot produce infinite or sign-flipped sort keys. Non-finite values are set to the median.
+Forest variances and the weight \code{w} are floored separately; for an analytic \code{v(X)} the floor applies to the
+product \code{w v(X)}.}
 
 \item{priority.var}{Character, \code{"model"} (default) or \code{"scores"}. With \code{priority = TRUE}, how the score
 variance \code{v(X)} is obtained. \code{"scores"} always uses the regression forest on the squared centered scores
@@ -339,7 +345,7 @@ described under \code{priority}; it is an error with fixed effects. \code{"model
 rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
-(plus a between-arm term for \code{doubly.robust = FALSE}). This avoids the heavy-tailed target of the forest and, with
+(the same for both values of \code{doubly.robust}). This avoids the heavy-tailed target of the forest and, with
 fixed effects, the full-sample fixed-effect means of the squared scores. What the other rows get depends on
 \code{parametric}. With \code{parametric = FALSE}, and always for \code{"MW"}, they keep the forest. With
 \code{parametric = TRUE} no forest is fitted: for a continuous instrument and a two-valued \code{Q} (e.g.

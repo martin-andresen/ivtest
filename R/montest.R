@@ -155,7 +155,7 @@
 #'   \code{minarm} and \code{minarm_clusters}.
 #' @param minsize Integer minimum effective sample size or minimum cluster count required
 #'   for subset search and testing. Default 50.
-#' @param shrink Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage
+#' @param shrink Shrink predicted treatment effects using empirical bayes before sorting. Default 0: No shrinkage. 1: Full shrinkage. Only the sort order of the search changes: the scores and the held-out test use the unshrunk predictions.
 #' @param priority Logical, default \code{TRUE}. If \code{TRUE}, the subgroup search sorts on the priority
 #'   \code{pred / (w v(X))} (Neill, 2012, JRSS-B) instead of on the raw prediction, where \code{w} is the weight of the row's
 #'   effect in the weighted mean that the search and the test use: the user weight, times \eqn{e(1-e)} under
@@ -163,8 +163,12 @@
 #'   \code{pred / v(X)}). With \code{doubly.robust = FALSE} the factor \eqn{e(1-e)} enters for rows with the closed-form
 #'   \code{v(X)} only (see \code{priority.var}); rows whose \code{v(X)} comes from the forest, which then models the
 #'   row-level score, take the user weight. \code{v(X)} is the conditional variance
-#'   of the scores around the predicted effect, \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
-#'   \code{fml.varS}, options \code{Sparameters}). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
+#'   of the centered score. It is analytic for a binary instrument (or instrument margin) with a two-valued \code{Q} and,
+#'   under \code{parametric = TRUE}, for a continuous instrument with a two-valued \code{Q}; otherwise it is
+#'   \eqn{E[(S-\tau(X))^2|X]}, estimated by a regression forest (covariates
+#'   \code{fml.varS}, options \code{Sparameters}). An analytic \code{v(X)} is zero where the fitted outcome probabilities
+#'   fall outside (0, 1) in both instrument arms; such a row takes the median of the rest of its margin cell and sample half
+#'   (before the user weight). \code{v(X)} is fit on the unshrunk predictions; \code{shrink} then applies
 #'   to \code{pred} before dividing. Each outer sample half's own key uses an out-of-bag \code{v(X)} fit on that half only,
 #'   and the key used in the other half uses the \code{v(X)} fit on the search half only. Reported cutoffs
 #'   (\code{tau_cutoff}, grid \code{tau}) are in units of \code{pred / v}. Fixed effects in the formula are partialled out
@@ -174,6 +178,8 @@
 #' @param priority.floor Numeric in (0, 1], default 0.01. With \code{priority = TRUE}, the estimated score variance is floored
 #'   at this fraction of its median (positive values, within each margin cell and sample half) before dividing, so that
 #'   non-positive or tiny fitted variances cannot produce infinite or sign-flipped sort keys. Non-finite values are set to the median.
+#'   Forest variances and the weight \code{w} are floored separately; for an analytic \code{v(X)} the floor applies to the
+#'   product \code{w v(X)}.
 #' @param overlap.check One of \code{"error"} (default), \code{"warn"}, \code{"off"}. Two overlap diagnostics are run (see \code{$overlap} in the result). (1) If the instrument is binary and a single cutoff in one numeric covariate or fixed-effect slope variable classifies it with accuracy of at least \code{overlap.sep} (default 0.99), the design has the sharp-cutoff structure of a (fuzzy) regression discontinuity: there is no overlap in the running variable. With \code{parametric = FALSE} this is an error under \code{"error"} (use \code{"warn"} to run anyway); with \code{parametric = TRUE} it is a warning, since the parametric test is a local-linear jump test. (2) The share of fixed-effect-adjusted variation in the instrument left after the nuisance (\eqn{\rho}) is computed per instrument margin; below \code{overlap.rho[2]} (default 0.05) is a warning and below \code{overlap.rho[1]} (default 0.01) an error for \code{parametric = FALSE} (a warning otherwise).
 #' @param overlap.rho Length-2 numeric, the error and warning thresholds for the residual instrument-variation share (see \code{overlap.check}).
 #' @param overlap.sep Threshold in (0.5, 1] for the cutoff-classification accuracy that flags a deterministic threshold structure (see \code{overlap.check}).
@@ -185,7 +191,7 @@
 #'   rows with a binary instrument and an outcome \code{Q} that takes exactly two values within the margin cell (the
 #'   binarized-treatment cells of \code{"simple"} and \code{"AHS"}, and \code{"KR"}): from \code{Z.hat}, \code{Q.hat}
 #'   and the predicted effect, \eqn{v = \sigma_1^2/e + \sigma_0^2/(1-e)} with arm variances \eqn{\sigma_z^2 = D^2 p_z(1-p_z)}
-#'   (plus a between-arm term for \code{doubly.robust = FALSE}). This avoids the heavy-tailed target of the forest and, with
+#'   (the same for both values of \code{doubly.robust}). This avoids the heavy-tailed target of the forest and, with
 #'   fixed effects, the full-sample fixed-effect means of the squared scores. What the other rows get depends on
 #'   \code{parametric}. With \code{parametric = FALSE}, and always for \code{"MW"}, they keep the forest. With
 #'   \code{parametric = TRUE} no forest is fitted: for a continuous instrument and a two-valued \code{Q} (e.g.
@@ -3801,10 +3807,10 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     ## Under parametric = TRUE the rows left (except "MW") get no forest either: see priority_var_parametric().
     pr_all <- pr_rows
     data[, c("pr_closed__", "pr_off__") := FALSE]
+    pr_filled <- integer() ## rows with the analytic variance of priority_var_parametric()
     if (identical(priority.var, "model")) {
       pr_closed <- priority_var_closed(
-        data, rows = pr_rows, margins = margins, zhat = zhat, out_v = pr_v, out_vo = pr_vo,
-        doubly.robust = isTRUE(doubly.robust), clip = aipw.clip
+        data, rows = pr_rows, margins = margins, zhat = zhat, out_v = pr_v, out_vo = pr_vo, clip = aipw.clip
       )
       pr_rows <- setdiff(pr_rows, pr_closed)
       data[pr_closed, pr_closed__ := TRUE]
@@ -3816,6 +3822,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
           clip = aipw.clip
         )
         pr_rows <- setdiff(pr_rows, c(pr_par$filled, pr_par$off))
+        pr_filled <- pr_par$filled
         if (length(pr_par$off)) {
           data[pr_par$off, `:=`(pr_off__ = TRUE, pr_closed__ = FALSE)]
           message("priority: no closed-form score variance for some margin cells (the outcome `Q` takes more than ",
@@ -3848,25 +3855,31 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   }
 
   ###EMPIRICAL BAYES SHRINKAGE IF SHRINK>0 #######
+  ## The shrunk predictions only order the search, so they go to their own columns: `pred` stays the tau
+  ## inside the scores and `.resid_outcome`, which the test-side recentering combines it with again.
 
-  if (shrink>0&testtype=="forest"&local) {
-    shrink_te_crossfit(
-    data        = data,
-    pred        = "pred",
-    pred_var     = "pred_var",
-    pred_out    = "pred_o",
-    pred_out_var = "pred_o_var",
-    margins     = margins,
-    sample      = "sample",
-    gamma       = shrink
-  )
-  }
-
-
-  ## Sort key for the subgroup search: raw prediction, or the priority pred / v(X).
-  ## `pred` itself is untouched (it is also the tau baseline for recentering).
+  ## Sort key for the subgroup search: raw prediction (NULL), shrunk prediction, or the priority.
   pred_arg <- NULL
   pred_o_arg <- NULL
+  key_pred <- "pred"
+  key_pred_o <- "pred_o"
+  if (shrink>0&testtype=="forest"&local) {
+    key_pred <- pred_arg <- "pred_shrunk__"
+    key_pred_o <- pred_o_arg <- "pred_o_shrunk__"
+    shrink_te_crossfit(
+      data         = data,
+      pred         = "pred",
+      pred_var     = "pred_var",
+      pred_out     = "pred_o",
+      pred_out_var = "pred_o_var",
+      margins      = margins,
+      sample       = "sample",
+      gamma        = shrink,
+      out_pred     = key_pred,
+      out_pred_out = key_pred_o
+    )
+  }
+
   ## `priority`: shrunk (if `shrink`) prediction over the score variance fitted above.
   if (priority) {
     ## The key is pred / (w * v), with w the weight of the observation's effect in the mean the search and
@@ -3890,7 +3903,10 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     }
     w_pr[data$pr_off__] <- 1
     data[, w_pr__ := w_pr]
-    priority_te(data, pred = "pred", pred_v = pr_v, pred_o = "pred_o", pred_o_v = pr_vo,
+    ## Analytic variances: floor the product w v once, not its factors (see priority_var_product()).
+    priority_var_product(data, rows = c(which(data$pr_closed__), pr_filled), v = pr_v, vo = pr_vo, w = "w_pr__",
+                         weight = weight, margins = margins, sample = "sample")
+    priority_te(data, pred = key_pred, pred_v = pr_v, pred_o = key_pred_o, pred_o_v = pr_vo,
                 margins = margins, sample = "sample",
                 out_pred = "pred_p", out_pred_o = "pred_o_p", floor_frac = priority.floor,
                 w = "w_pr__")

@@ -180,17 +180,15 @@ shrink_te_crossfit <- function(data,
 ## outcome Q in {a, b}, from the nuisances alone. With e = P(Z=1|X), m = E[Q|X], tau = E[Q|X,Z=1] -
 ## E[Q|X,Z=0] (the working model E[Q|X,Z] = m + tau (Z - e) is automatic for binary Z), the
 ## arm means are m1 = m + tau (1-e), m0 = m - tau e and the arm variances are D^2 p_z (1-p_z) with
-## p_z = (m_z - a) / D, D = b - a. The doubly robust score minus tau is (Z-e)/v * eps with v = e(1-e)
-## and eps = Q - m_Z, so Var = s2_1 / e + s2_0 / (1-e). The singly robust score (Z-e)(Q-m)/v has
-## arm means tau (1-e)/e (Z=1) and tau e/(1-e) (Z=0), which adds the between-arm term
-## tau^2 (1-2e)^2 / (e (1-e)). `e` must already be clipped away from 0 and 1.
-score_var_binary <- function(e, m, tau, a, b, doubly.robust = TRUE) {
+## p_z = (m_z - a) / D, D = b - a. The centered score is (Z-e)/v * eps with v = e(1-e) and
+## eps = Q - m_Z, so Var = s2_1 / e + s2_0 / (1-e). This holds for the doubly robust score and for the
+## singly robust one, which is tested as a with-intercept slope: its moment (Z-e)(Q - m - tau (Z-e)) is
+## free of the effect. Zero if both p_z fall outside (0, 1). `e` must already be clipped away from 0 and 1.
+score_var_binary <- function(e, m, tau, a, b) {
   D <- b - a
   p1 <- pmin(pmax((m + tau * (1 - e) - a) / D, 0), 1)
   p0 <- pmin(pmax((m - tau * e - a) / D, 0), 1)
-  V <- D^2 * (p1 * (1 - p1) / e + p0 * (1 - p0) / (1 - e))
-  if (!isTRUE(doubly.robust)) V <- V + tau^2 * (1 - 2 * e)^2 / (e * (1 - e))
-  V
+  D^2 * (p1 * (1 - p1) / e + p0 * (1 - p0) / (1 - e))
 }
 
 ## Fills `out_v` (key for the row's own half; uses `pred`) and `out_vo` (key used on the other half;
@@ -202,7 +200,7 @@ score_var_binary <- function(e, m, tau, a, b, doubly.robust = TRUE) {
 ## are left for the caller (montest() fits the score-variance forest on them).
 priority_var_closed <- function(data, rows, margins, zhat, out_v, out_vo,
                                 qcol = "Q", qhat = "Q.hat", pred = "pred", pred_o = "pred_o",
-                                doubly.robust = TRUE, clip = 1e-3) {
+                                clip = 1e-3) {
   stopifnot(data.table::is.data.table(data))
   for (cc in c(out_v, out_vo)) if (!(cc %in% names(data))) data.table::set(data, j = cc, value = NA_real_)
   rows <- as.integer(rows)
@@ -235,8 +233,8 @@ priority_var_closed <- function(data, rows, margins, zhat, out_v, out_vo,
 
   v <- rep(NA_real_, length(rows))
   vo <- rep(NA_real_, length(rows))
-  v[ok] <- score_var_binary(e[ok], m[ok], tau[ok], a[ok], b[ok], doubly.robust)
-  vo[ok] <- score_var_binary(e[ok], m[ok], tau_o[ok], a[ok], b[ok], doubly.robust)
+  v[ok] <- score_var_binary(e[ok], m[ok], tau[ok], a[ok], b[ok])
+  vo[ok] <- score_var_binary(e[ok], m[ok], tau_o[ok], a[ok], b[ok])
   data.table::set(data, i = rows[ok], j = out_v, value = v[ok])
   data.table::set(data, i = rows[ok], j = out_vo, value = vo[ok])
   rows[ok]
@@ -293,6 +291,31 @@ priority_var_parametric <- function(data, rows, rest, margins, pooled, out_v, ou
     if (any(off)) data.table::set(data, i = rows[off], j = cc, value = 1)
   }
   list(filled = rows[fill], off = rows[off])
+}
+
+## For the rows in `rows`, whose score variance is analytic: replaces the pair (variance, weight) of the sort key by
+## their product, so that priority_te() applies one floor to it. The product V w is split into the noise part
+## P = V w / u, with u the user weight (`weight`; 1 if NULL), in which the factor e(1-e) of the weight cancels that of
+## the closed-form V, and u. A row without a positive finite P (both fitted arm probabilities of Q outside (0, 1), or
+## u = 0) takes the median of the positive P in its margin cell x sample; a cell without any keeps NA, and
+## priority_te() then ranks it on the prediction. Overwrites the columns `v` and `vo` with P u and `w` with 1.
+priority_var_product <- function(data, rows, v, vo, w, weight = NULL, margins = NULL, sample = "sample") {
+  stopifnot(data.table::is.data.table(data))
+  rows <- as.integer(rows)
+  if (!length(rows)) return(invisible(data))
+  u <- if (is.null(weight)) rep(1, length(rows)) else as.numeric(data[[weight]][rows])
+  wr <- as.numeric(data[[w]][rows])
+  byvars <- c(intersect(as.character(margins), names(data)), as.character(sample))
+  cell <- data.table::frankv(data[rows, byvars, with = FALSE], ties.method = "dense")
+  for (cc in c(v, vo)) {
+    P <- as.numeric(data[[cc]][rows]) * wr / u
+    P[!is.finite(P) | P <= 0] <- NA_real_
+    med <- data.table::data.table(cell = cell, P = P)[, .(med = kmedian(P)), keyby = cell]$med
+    P[is.na(P)] <- med[cell[is.na(P)]]
+    data.table::set(data, i = rows, j = cc, value = P * u)
+  }
+  data.table::set(data, i = rows, j = w, value = 1)
+  invisible(data)
 }
 
 ## Priority sort keys (Neill 2012, JRSS-B): pred / v and pred_o / v_o, where v (own-half OOB)

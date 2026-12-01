@@ -144,8 +144,7 @@ scores when augmented inverse-probability weighted scores are constructed and wh
 binary-instrument scores (see \code{stabilize.scores}).
 Also used, for the continuous representation (a genuinely multivalued instrument, \code{linearZ=TRUE}, or any
 binary instrument estimated with fixed effects), to floor the fitted conditional-variance nuisance \eqn{v(X)}
-at a relative floor times the (weighted) mean variance of the group, and likewise the row-level
-\eqn{(Z-\hat Z)^2} used with \code{doubly.robust=FALSE} and \code{target="overlap"}. That relative floor is a
+at a relative floor times the (weighted) mean variance of the group. That relative floor is a
 numeric \code{aipw.clip} itself, and 0.05 under \code{"auto"}. In both cases a structurally invalid value (a propensity
 outside \eqn{[0,1]}, or a variance below 0) is clipped to \code{[aipw.clip, 1-aipw.clip]} (or raised to the
 variance floor) and triggers its own warning distinguishing it from an ordinary near-boundary
@@ -153,10 +152,14 @@ clip, since a value actually outside the valid range indicates nuisance misspeci
 specifically -- rather than stopping outright, which would discard every other row's valid result along with
 it. Values merely close to the boundary (already inside the valid range) are clipped with a separate,
 less severe warning.
-Exception: when \code{doubly.robust=FALSE} and \code{target=="overlap"}, the propensity is used only
-additively (never as a divisor) in the score for binary instruments, and is deliberately left unclipped so
-the resulting estimate reproduces the classical Frisch-Waugh-Lovell / OLS coefficient exactly -- see \code{target}.
-Neither the \code{priority} sort key nor the \code{miness} check uses the propensity there.
+Exception: when \code{doubly.robust=FALSE} and \code{target=="overlap"}, the fitted instrument (a propensity
+for a binary instrument, \eqn{E[Z|X]} otherwise) is used only additively in the score and is deliberately left
+unclipped, so that the resulting estimate reproduces the classical Frisch-Waugh-Lovell / OLS coefficient exactly
+-- see \code{target}. There is no variance floor either: each row's \eqn{(Z-\hat Z)^2} cancels between the
+score and its weight, and is only kept at least 1e-8 times its mean so that no score divides by zero. Neither the
+\code{priority} sort key nor the \code{miness} check uses the propensity there, so \code{aipw.clip} has no
+effect on the \code{"simple"}, \code{"KR"} and \code{"AHS"} results of such calls (\code{"MW"} still clips its
+propensity). The variation these tests need is required by \code{minvar}.
 With \code{"auto"} the clip is \eqn{0.5/\sqrt{n/2}} for \eqn{n} complete rows, between 1e-3 and 0.2 (about 0.022 at n = 1000): an
 estimated propensity closer to 0 or 1 than that is mostly estimation noise at half-sample size, and its inverse
 would dominate the inverse probability weighted scores. The relative floor on the variance is 0.05 in that case,
@@ -362,7 +365,7 @@ message: those cells, and every cell pooled with them, are ranked on \code{pred}
 
 \item{pvalue}{Character, \code{"t"} (default) or \code{"normal"}. How raw p-values are computed from the t-statistics: Student t with the test's own degrees of freedom (the cluster/rank-based \code{df} reported in the results; rows without a finite df fall back to the normal), or the standard normal.}
 
-\item{minvar}{Numeric in [0, 1), default 0.05. Information guard of the subgroup search (local tests only): a candidate subgroup is eligible only if, within it, the mean squared instrument residual \code{(Z - Z.hat)^2} and the mean squared treatment residual are each at least \code{minvar} times their pooled means. It rules out leaves in which the covariates all but determine the instrument or the treatment (for example a cell-level covariate identifying a cell-level instrument), where dividing by a near-zero conditional variance turns numerical noise into an arbitrarily large t-statistic. \code{0} switches the guard off.}
+\item{minvar}{Numeric in [0, 1), default 0.05. Information guard of the subgroup search (local tests only): a candidate subgroup is eligible only if, within it, the mean squared instrument residual \code{(Z - Z.hat)^2} is at least \code{minvar} times its pooled mean and the mean squared residual of the tested variable \code{(Q - Q.hat)^2} (\code{Q} is the treatment indicator or, for \code{"KR"}, the joint outcome-treatment indicator; not applied to \code{"MW"}) is at least \code{minvar} times its mean in the margin cell and sample half. It rules out leaves in which the covariates all but determine the instrument or the treatment (for example a cell-level covariate identifying a cell-level instrument), where dividing by a near-zero conditional variance turns numerical noise into an arbitrarily large t-statistic. The \code{Q} part applies to the half in which the cutoff or leaf is searched only: the outcomes of the held-out rows never restrict that choice. \code{0} switches the guard off.}
 
 \item{overlap.check}{One of \code{"error"} (default), \code{"warn"}, \code{"off"}. Two overlap diagnostics are run (see \code{$overlap} in the result). (1) If the instrument is binary and a single cutoff in one numeric covariate or fixed-effect slope variable classifies it with accuracy of at least \code{overlap.sep} (default 0.99), the design has the sharp-cutoff structure of a (fuzzy) regression discontinuity: there is no overlap in the running variable. With \code{parametric = FALSE} this is an error under \code{"error"} (use \code{"warn"} to run anyway); with \code{parametric = TRUE} it is a warning, since the parametric test is a local-linear jump test. (2) The share of fixed-effect-adjusted variation in the instrument left after the nuisance (\eqn{\rho}) is computed per instrument margin; below \code{overlap.rho[2]} (default 0.05) is a warning and below \code{overlap.rho[1]} (default 0.01) an error for \code{parametric = FALSE} (a warning otherwise).}
 

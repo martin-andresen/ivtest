@@ -3544,6 +3544,15 @@ check_zhat_ols_v <- function(data,
   invisible(data)
 }
 
+## The variance of a row on the doubly.robust = FALSE, target = "overlap" path: its own (Z - Z.hat)^2, `v`. The
+## score (Z - Z.hat)(Y - m)/v enters every weighted sum with weight w v, so that the product is w (Z - Z.hat)(Y - m)
+## whatever v is, and CART's least-squares splits of the score under these weights are those of the through-origin
+## regression of Y - m on Z - Z.hat. A floor on v would break both, so v is kept as it is: values below 1e-8 times
+## their weighted mean are raised to that, silently, only so that no score divides by zero.
+row_variance <- function(v, wt) {
+  pmax(v, 1e-8 * kwmean(v, wt, na.rm = TRUE), .Machine$double.xmin)
+}
+
 ##SCORES computation
 ## Unified doubly-robust/FWL score:
 ##   score_i = t_i + (W_i-e_i)/v_i * [Y_i - m_i - t_i*(W_i-e_i)]
@@ -3566,6 +3575,10 @@ check_zhat_ols_v <- function(data,
 ## FWL/OLS coefficient this combination is meant to reproduce (which never
 ## bounds its residualized-W term either), whereas the closed form
 ## genuinely needs e_i in [0,1] to be well-defined.
+##
+## `row_v = TRUE`: `Z.var.hat` of the continuous rows is likewise the row's own
+## (Z_i-Z.hat_i)^2, not a fitted v(X_i). Such a row-level value is not floored
+## at `clip_v` (see row_variance()) and not Hajek-normalized.
 make_scores_vec <- function(Y,
                             Z,
                             Y.hat,
@@ -3577,7 +3590,8 @@ make_scores_vec <- function(Y,
                             weight = NULL,
                             clip = 1e-3,
                             clip_v = clip,
-                            hajek = FALSE) {
+                            hajek = FALSE,
+                            row_v = FALSE) {
   n <- length(Y)
 
   if (length(z_is_linear) == 1L) {
@@ -3622,31 +3636,9 @@ make_scores_vec <- function(Y,
 
     if (has_ols_v) {
       ## Empirical (Z-Z.hat)^2 supplied -- e is used only additively in
-      ## the score (w_use - e), never as a divisor, so it is left unclipped.
-      ## v itself IS used as a divisor here, though: an unfloored raw
-      ## squared residual can land extremely close to zero whenever the
-      ## fitted e(X) happens to be very confident for some row (common,
-      ## not a sign of misspecification -- it just means that region has
-      ## little residual variance left to identify from). Dividing by that
-      ## near-zero v inflates just that row's score to an enormous,
-      ## sometimes leaf/tree-dominating value on the training/search side:
-      ## unlike the test-side estimator (crv1_mean(center=TRUE), which
-      ## never forms a per-row score at all), this score genuinely is
-      ## consumed row-by-row -- CART_test() fits rpart() directly on it,
-      ## and forest_test()'s grid search sums w*score per candidate
-      ## cutoff. The aggregate through-origin ratio itself is unaffected by
-      ## how v is floored (v always cancels out of w_eff*score), so this
-      ## costs nothing where it matters and only stabilizes the per-row
-      ## intermediate -- same floor convention the continuous branch below
-      ## already uses.
-      v_raw_ii <- as.numeric(Z.var.hat)[ii]
-      v_scale_ii <- kwmean(v_raw_ii, wt[ii], na.rm = TRUE)
-      v[ii] <- validate_and_clip(
-        v_raw_ii,
-        hard_lower = 0,
-        floor = if (!is.null(clip_v)) clip_v * v_scale_ii else NULL,
-        label = "row-level empirical variance for binary-Z rows (target=\"overlap\")"
-      )
+      ## the score (w_use - e), never as a divisor, so it is left unclipped,
+      ## and so is the row's variance (see row_variance()).
+      v[ii] <- row_variance(as.numeric(Z.var.hat)[ii], wt[ii])
     } else {
       e[ii] <- validate_and_clip(
         e[ii],
@@ -3664,7 +3656,9 @@ make_scores_vec <- function(Y,
     }
   }
 
-  if (length(idx_linear)) {
+  if (length(idx_linear) && isTRUE(row_v)) {
+    v[idx_linear] <- row_variance(as.numeric(Z.var.hat)[idx_linear], wt[idx_linear])
+  } else if (length(idx_linear)) {
     ii <- idx_linear
 
     zres <- z[ii] - e[ii]
@@ -3704,7 +3698,9 @@ make_scores_vec <- function(Y,
       ii <- idx_binary
       if (!has_ols_v) haj_sets <- c(haj_sets, list(list(ii = ii, binary = TRUE)))
     }
-    if (length(idx_linear)) haj_sets <- c(haj_sets, list(list(ii = idx_linear, binary = FALSE)))
+    if (length(idx_linear) && !isTRUE(row_v)) {
+      haj_sets <- c(haj_sets, list(list(ii = idx_linear, binary = FALSE)))
+    }
     for (hs_set in haj_sets) {
       ii <- hs_set$ii
       hs <- hajek_score(t[ii], w_use[ii] - e[ii], ro_all[ii], v[ii], wt[ii], binary = hs_set$binary)
@@ -3751,7 +3747,8 @@ fit_models <- function(DT,
                        doubly.robust = TRUE,
                        z_linear_score_name = "z_use_linear_score",
                        fit_forest = TRUE,
-                       progress_title = NULL) {
+                       progress_title = NULL,
+                       row_v = FALSE) {
 
   stopifnot(is.logical(doubly.robust), length(doubly.robust) == 1L, !is.na(doubly.robust))
   stopifnot(is.logical(fit_forest), length(fit_forest) == 1L, !is.na(fit_forest))
@@ -4159,7 +4156,8 @@ fit_models <- function(DT,
         weight = if (is.null(wgt_all)) NULL else wgt_all[ix],
         clip = aipw.clip,
         clip_v = aipw.clip.v,
-        hajek = hajek_i
+        hajek = hajek_i,
+        row_v = row_v
       )
     }
 
@@ -4670,6 +4668,8 @@ p_from_t <- function(t, df = NULL) {
 ## is close to 1 when a few rows carry almost all of the weight. `arm` is a 1/0 vector in sort order; an
 ## all-NA arm (continuous Z, or no arm supplied) imposes no constraint, and without weights the rows count
 ## equally. A leaf without instrument variation identifies nothing.
+## `minvar` is the information guard: the running means of `infoz` (instrument residual) and `infod` (residual of
+## `Q`, see info_resid_q()), both squared and scaled so that 1 is typical, must be at least `minvar`.
 arm_ok_prefix <- function(arm, cl, armw = NULL, miness = 10, infoz = NULL, infod = NULL, minvar = 0) {
   n <- length(arm)
   ok <- rep(TRUE, n)
@@ -4683,8 +4683,8 @@ arm_ok_prefix <- function(arm, cl, armw = NULL, miness = 10, infoz = NULL, infod
     }
     ok <- ok_arm(1L) & ok_arm(0L)
   }
-  ## Information guard (`minvar`): the running mean of the squared instrument residual (infoz) and of the
-  ## squared treatment residual (infod), each pre-scaled by its pooled mean so that 1 = typical, must be at
+  ## Information guard (`minvar`): the running mean of the squared instrument residual (infoz, scaled by its
+  ## pooled mean) and of the squared residual of `Q` (infod, see info_resid_q()), 1 = typical, must be at
   ## least `minvar`. A leaf in which the covariates all but determine the instrument or the treatment
   ## (e.g. a cell-level covariate identifying Z) carries no information; dividing by its tiny conditional
   ## variance would otherwise turn numerical noise into an arbitrarily large t-statistic.
@@ -4696,6 +4696,27 @@ arm_ok_prefix <- function(arm, cl, armw = NULL, miness = 10, infoz = NULL, infod
     }
   }
   ok
+}
+
+## Treatment part of the information guard (`minvar`): writes to `out`, for the rows `rows`, the squared residual
+## of the tested variable `Q` (the treatment indicator, or for "KR" the joint outcome-treatment indicator),
+## (Q - Q.hat)^2, divided by its mean in the row's margin cell and sample half. The cells differ widely in the
+## variance of `Q` (extreme treatment margins, rare outcome sets), so a pooled mean would rule out whole cells; and
+## the scaling of a half uses that half only. Other rows, and cells without a positive mean, get NA (no constraint).
+info_resid_q <- function(data, rows, margins = NULL, sample = "sample", out = ".infod",
+                         qcol = "Q", qhat = "Q.hat") {
+  stopifnot(data.table::is.data.table(data))
+  data.table::set(data, j = out, value = NA_real_)
+  rows <- as.integer(rows)
+  if (!length(rows)) return(invisible(data))
+  byvars <- c(intersect(as.character(margins), names(data)), as.character(sample))
+  cell <- data.table::frankv(data[rows, unique(byvars), with = FALSE], ties.method = "dense")
+  r2 <- (as.numeric(data[[qcol]][rows]) - as.numeric(data[[qhat]][rows]))^2
+  r2[!is.finite(r2)] <- NA_real_
+  s <- r2 / stats::ave(r2, cell, FUN = function(u) mean(u, na.rm = TRUE))
+  s[!is.finite(s)] <- NA_real_
+  data.table::set(data, i = rows, j = out, value = s)
+  invisible(data)
 }
 
 crv1_mean <- function(score,
@@ -6154,10 +6175,12 @@ forest_test <- function(
 
     tau_tr <- dt[G >= minsize & arm_ok, .(tau_tr = min(pred, na.rm = TRUE)), by = sample]
 
-    dt_est <- dt[, .(sample, pred_o, cl, w, arm, armw, infoz, infod)]
+    ## The held-out order is constrained by the instrument parts of the guard only: `infod` is built from `Q`, and
+    ## the outcomes of the rows a cutoff is tested on must not enter the choice of that cutoff.
+    dt_est <- dt[, .(sample, pred_o, cl, w, arm, armw, infoz)]
     data.table::setorder(dt_est, sample, pred_o)
     dt_est[, G_est := cumsum(!duplicated(cl)), by = sample]
-    dt_est[, arm_ok_est := arm_ok_prefix(arm, cl, armw, miness, infoz, infod, minvar), by = sample]
+    dt_est[, arm_ok_est := arm_ok_prefix(arm, cl, armw, miness, infoz, NULL, minvar), by = sample]
     tau_est <- dt_est[G_est >= minsize & arm_ok_est, .(tau_est = min(pred_o, na.rm = TRUE)), by = sample]
 
     if (nrow(tau_tr) < 2L || nrow(tau_est) < 2L) {

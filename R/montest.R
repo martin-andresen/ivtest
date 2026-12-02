@@ -1203,12 +1203,14 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
     ## Clustering on a fixed effect that is ALSO used as a heterogeneity-
     ## search feature (e.g. `Y ~ X + factor(FE1) | FE1 | D ~ Z` with
-    ## cluster = "FE1") is incoherent: the cluster-respecting sample split
-    ## puts every level of that FE entirely in one half, so a forest that
-    ## keys on specific levels in the training half has nothing to predict
-    ## on in the held-out half -- the split no longer protects against
-    ## overfitting. Drop the terms built from that FE from the search (it
-    ## stays absorbed for identification) and warn.
+    ## cluster = "FE1"): the cluster-respecting sample split puts every level
+    ## of that FE entirely in one half. A term that keys on individual levels
+    ## (factor(FE1), or FE1 itself when it is a factor or character) has
+    ## nothing to predict on in the held-out half, so such terms are dropped
+    ## from the search (the FE stays absorbed for identification), with a
+    ## warning. A numeric FE1 is kept: a threshold split "FE1 <= c" learned on
+    ## the training levels applies to the held-out levels, so the held-out half
+    ## still validates it. It treats the level codes as ordered.
     fe_search_vars <- if (has_FE) {
       intersect(all.vars(X_expr_forest), all.vars(FE_expr))
     } else character(0)
@@ -1217,34 +1219,43 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
         stats::terms(stats::as.formula(call("~", X_expr_forest))),
         "term.labels"
       )
-      tl_keep <- tl[!vapply(
-        tl, function(s) cluster %in% all.vars(str2lang(s)), logical(1L)
-      )]
-      X_expr_forest <- if (length(tl_keep)) {
-        str2lang(paste(tl_keep, collapse = " + "))
-      } else {
-        quote(1)
+      cl_numeric <- is.numeric(data[[cluster]])
+      level_fns <- c("factor", "as.factor", "ordered", "as.ordered", "as.character", "interaction", "i")
+      keys_on_levels <- function(s) {
+        e <- str2lang(s)
+        cluster %in% all.vars(e) && (!cl_numeric || any(level_fns %in% all.names(e)))
       }
-      has_X_expr_forest <- !is.null(X_expr_forest) &&
-        !identical(X_expr_forest, quote(1)) &&
-        length(all.vars(X_expr_forest)) > 0L
-      warning(
-        "`cluster` = \"", cluster, "\" is also used as a heterogeneity-search ",
-        "feature in the X part of `fml`. Clustering on a fixed effect puts each ",
-        "of its levels wholly in one sample half, so a forest that splits on ",
-        "those levels cannot be validated on the held-out half. Dropping it ",
-        "from the search (it remains absorbed for identification). To search ",
-        "within its levels, do not cluster on it.",
-        call. = FALSE
-      )
-      if (!has_X_expr_forest) {
-        stop(
-          "After removing the clustered fixed effect from the search, `fml` has ",
-          "no covariates left for the forest/CART subset search. Add at least ",
-          "one non-FE covariate to the X part, or do not cluster on the FE you ",
-          "want to search within.",
+      tl_drop <- tl[vapply(tl, keys_on_levels, logical(1L))]
+      if (length(tl_drop)) {
+        tl_keep <- setdiff(tl, tl_drop)
+        X_expr_forest <- if (length(tl_keep)) {
+          str2lang(paste(tl_keep, collapse = " + "))
+        } else {
+          quote(1)
+        }
+        has_X_expr_forest <- !is.null(X_expr_forest) &&
+          !identical(X_expr_forest, quote(1)) &&
+          length(all.vars(X_expr_forest)) > 0L
+        warning(
+          "`cluster` = \"", cluster, "\" is also used as a heterogeneity-search ",
+          "feature in the X part of `fml`. Clustering on a fixed effect puts each ",
+          "of its levels wholly in one sample half, so a forest that splits on ",
+          "individual levels cannot be validated on the held-out half. Dropping ",
+          paste(tl_drop, collapse = ", "), " from the search (it remains absorbed ",
+          "for identification). A numeric ", cluster, " can stay in the search, ",
+          "as threshold splits on its codes; to search within its levels, do not ",
+          "cluster on it.",
           call. = FALSE
         )
+        if (!has_X_expr_forest) {
+          stop(
+            "After removing the clustered fixed effect from the search, `fml` has ",
+            "no covariates left for the forest/CART subset search. Add at least ",
+            "one non-FE covariate to the X part, or do not cluster on the FE you ",
+            "want to search within.",
+            call. = FALSE
+          )
+        }
       }
     }
   } else clvar=NA_character_

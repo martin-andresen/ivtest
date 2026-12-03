@@ -47,6 +47,7 @@ out2 <- montest(
 
 - `montest()` — detects violations of monotonicity / LATE assumptions
 - `seqtest()` — wrapper for montest(), to test violations of instrument validity with multiple treatment parts with a sequential structure
+- `bintest()` — wrapper for montest(), to test whether the instrument affects a finer treatment inside coarser bins
 - `montestplot()` — visualizes results
 
 ## Status

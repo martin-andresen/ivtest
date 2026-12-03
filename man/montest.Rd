@@ -64,6 +64,8 @@ montest(
   memcheck = TRUE,
   block = NULL,
   kr_sums = NULL,
+  Dcut.slack = NULL,
+  .Dref = NULL,
   mw_sets = c("datadriven", "endpoints"),
   mw_cutoff = 0,
   progress = interactive(),
@@ -472,6 +474,25 @@ they are fitted on the stacked data (with a message).}
 Replaces the KR sets A by one cell per row, with \code{yval = label} and pseudo-outcome
 \eqn{Q = 1\{D = d_{max}, W = w_{hi}\} - 1\{D = d_{min}, W = w_{lo}\}}, the sum of two KR cells' pseudo-outcomes
 (\code{W} is the binned outcome code; use a code not in the data for an empty cell).}
+
+\item{Dcut.slack}{Optional, for \code{condition = "KR"} only: makes the KR test robust to coarsening of the treatment.
+Binning D into the bins of \code{Dcut} adds to the tested assumptions that the instrument moves no unit within a
+bin (such moves change Y without changing the binned treatment, a violation of exclusion for it). With
+\code{Dcut.slack} every KR inequality in bin b is relaxed by an upper bound on the mass of units the instrument
+moves within b: the sum of the first stages \eqn{P(D \ge d | z') - P(D \ge d | z)} over the interior thresholds
+d of b in a finer reference partition of D. This is implemented by adding the number of such thresholds at or
+below D to each row's pseudo-outcome, so localization and inference are unchanged and the bound holds
+conditional on the covariates. A rejection then rejects instrument validity for the reference-binned treatment,
+whatever the instrument does within the bins of \code{Dcut}. A single whole number L gives L bins of the same type
+as \code{Dcut} (which must then be a count); otherwise any spec of \code{Dcut}'s form (\code{"none"} for D as it
+is, \code{"equisized:L"}, \code{"equidistant:L"}, or cut points). The reference partition is the common refinement
+of these bins and those of \code{Dcut}, so it may have a few more than L values. Meant for a discrete treatment of
+modest support: the slack grows with the number of reference values per bin, and so does the loss of power.
+The fine first stages that make up the slack are those of \code{condition = "simple"} with \code{Dcut} set to the
+reference bins. The reference intervals and the lowest and highest reference code per bin are returned in
+\code{$binning$Dslack}. Not with \code{block}; not supported by \code{seqtest()}. \code{\link{bintest}} tests whether the instrument moves D within the bins at all.}
+
+\item{.Dref}{Internal: the reference codes of \code{Dcut.slack}, passed on by the call for several instruments.}
 
 \item{progress}{Logical, default \code{interactive()}. Show text progress bars for the time-consuming steps. With
 \code{stack = TRUE} there is one bar per step (titled like the entries of \code{$time}): the nuisance fits and the

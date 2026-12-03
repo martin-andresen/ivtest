@@ -244,6 +244,23 @@
 #'   check the variable before binning, so cutting a three-valued D to two values does not make \code{"AHS"} run:
 #'   binarize D outside \code{montest()} for that. With \code{block}, D and Y may not need binning
 #'   (\code{"none"} or a count at least as large as the number of distinct values).
+#' @param Dcut.slack Optional, for \code{condition = "KR"} only: makes the KR test robust to coarsening of the treatment.
+#'   Binning D into the bins of \code{Dcut} adds to the tested assumptions that the instrument moves no unit within a
+#'   bin (such moves change Y without changing the binned treatment, a violation of exclusion for it). With
+#'   \code{Dcut.slack} every KR inequality in bin b is relaxed by an upper bound on the mass of units the instrument
+#'   moves within b: the sum of the first stages \eqn{P(D \ge d | z') - P(D \ge d | z)} over the interior thresholds
+#'   d of b in a finer reference partition of D. This is implemented by adding the number of such thresholds at or
+#'   below D to each row's pseudo-outcome, so localization and inference are unchanged and the bound holds
+#'   conditional on the covariates. A rejection then rejects instrument validity for the reference-binned treatment,
+#'   whatever the instrument does within the bins of \code{Dcut}. A single whole number L gives L bins of the same type
+#'   as \code{Dcut} (which must then be a count); otherwise any spec of \code{Dcut}'s form (\code{"none"} for D as it
+#'   is, \code{"equisized:L"}, \code{"equidistant:L"}, or cut points). The reference partition is the common refinement
+#'   of these bins and those of \code{Dcut}, so it may have a few more than L values. Meant for a discrete treatment of
+#'   modest support: the slack grows with the number of reference values per bin, and so does the loss of power.
+#'   The fine first stages that make up the slack are those of \code{condition = "simple"} with \code{Dcut} set to the
+#'   reference bins. The reference intervals and the lowest and highest reference code per bin are returned in
+#'   \code{$binning$Dslack}. Not with \code{block}; not supported by \code{seqtest()}. \code{\link{bintest}} tests whether the instrument moves D within the bins at all.
+#' @param .Dref Internal: the reference codes of \code{Dcut.slack}, passed on by the call for several instruments.
 #' @param Zlevel Optional character vector naming columns whose combinations are the cells at which the instrument is
 #'   set (for example \code{c("state", "cohort")}). The forest model of the instrument, and of its conditional variance
 #'   where one is fitted, is then estimated on one row per cell (and margin, block and sample half): the target (the
@@ -563,7 +580,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
                  gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,joint=TRUE,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=TRUE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
-                 doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
+                 doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),grfparameters=list(),
                  Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L
@@ -656,8 +673,19 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     }
     data <- data.table::copy(data)
     Dv <- as.character(v_z$D)[1L]
+    D_raw <- data[[Dv]]
     if (!lin_d && (data.table::uniqueN(data[[Dv]], na.rm = TRUE) > 2L || spec_Dz$type != "count")) {
       data.table::set(data, j = Dv, value = prebin(Dv, spec_Dz, "Dcut"))
+    }
+    ## Dcut.slack: the reference partition is built here from the raw treatment, since the stacked call only sees
+    ## the binned one; it is handed on as the column `.mt_Dref`.
+    binning_Dslack_z <- NULL
+    if (!is.null(Dcut.slack)) {
+      if (cond_z != "KR") stop("`Dcut.slack` is only used by condition = \"KR\".", call. = FALSE)
+      ds <- dslack_ref(D_raw, data[[Dv]], resolve_slack_spec(Dcut.slack, spec_Dz),
+                       if (is.null(weight)) NULL else data[[weight]], label = Dv)
+      data.table::set(data, j = ".mt_Dref", value = ds$ref)
+      binning_Dslack_z <- list(spec = bin_info(resolve_slack_spec(Dcut.slack, spec_Dz))$spec, intervals = ds$intervals)
     }
     Dsup0 <- sort(unique(stats::na.omit(data[[Dv]])))
     if (length(Dsup0) == 2L && !all(Dsup0 == c(0, 1))) data.table::set(data, j = Dv, value = as.integer(data[[Dv]] == Dsup0[2L]))
@@ -685,6 +713,10 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     }
     for (nm in intersect(c("Zsubsets", "gridtypeZ"), names(mc2))) mc2[[nm]] <- NULL
     mc2$.z_by_block <- TRUE
+    if (!is.null(Dcut.slack)) {
+      mc2$Dcut.slack <- NULL
+      mc2$.Dref <- ".mt_Dref"
+    }
     ## The default is resolved here, on the instruments as they are; the stacked call must not resolve it again.
     if (linz_default) mc2$linearZ <- lin_z
     for (nm in c("pool", "select")) {
@@ -695,6 +727,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     res$call <- mc
     res$instruments <- list(instruments = Zs, control = isTRUE(Zcontrol), binning = stk$binning)
     res$binning$Z <- NULL
+    if (!is.null(binning_Dslack_z)) res$binning$Dslack[c("spec", "intervals")] <- binning_Dslack_z
     if (!is.null(res$joint)) {
       ## Instruments in the order of the formula.
       o <- match(Zs, names(res$joint$coef))
@@ -865,6 +898,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   spec_Y <- resolve_bin_spec(Ycut, Ysubsets, gridtypeY, !missing(Ysubsets), !missing(gridtypeY), "Ycut", "`Ysubsets`/`gridtypeY`")
   spec_D <- resolve_bin_spec(Dcut, Dsubsets, gridtypeD, !missing(Dsubsets), !missing(gridtypeD), "Dcut", "`Dsubsets`/`gridtypeD`")
   spec_Z <- resolve_bin_spec(Zcut, Zsubsets, gridtypeZ, !missing(Zsubsets), !missing(gridtypeZ), "Zcut", "`Zsubsets`/`gridtypeZ`")
+  spec_slack <- if (!is.null(Dcut.slack)) resolve_slack_spec(Dcut.slack, spec_D) else NULL
+  slack_on <- !is.null(spec_slack) || !is.null(.Dref)
   if (!is.list(grfparameters) ||
       (length(grfparameters) && (is.null(names(grfparameters)) || !all(nzchar(names(grfparameters)))))) {
     stop("`grfparameters` must be a named list of grf arguments.", call. = FALSE)
@@ -963,6 +998,12 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   condition=match.arg(condition,c("simple","KR","MW","AHS","all"),several.ok=TRUE)
   if ("all" %in% condition) {
     condition=c("simple","KR","MW","AHS")
+  }
+  if (slack_on && !identical(condition, "KR")) {
+    stop("`Dcut.slack` is only used by condition = \"KR\"; run other conditions in a separate call.", call. = FALSE)
+  }
+  if (!is.null(spec_slack) && !is.null(block)) {
+    stop("`Dcut.slack` cannot be combined with `block`, where the treatment is not binned.", call. = FALSE)
   }
   if (dr_requested && "MW" %in% condition) {
     stop("`doubly.robust = TRUE` is not available for `condition = \"MW\"`, whose scores are inverse probability ",
@@ -1432,7 +1473,8 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     cluster,
     Zlevel,
     if (has_block) "block",
-    if (isTRUE(.z_by_block)) "unit__"
+    if (isTRUE(.z_by_block)) "unit__",
+    .Dref
   ))
   allvars <- allvars[!is.na(allvars)]
 
@@ -1663,6 +1705,20 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       data[, (Dbincol) := as.integer(get(Dbincol) == Dsup_raw[2L])]
     }
     Dsup=sort(unique(data[,get(Dbincol)]));J=length(Dsup)
+    ## Dcut.slack: reference code of each row (common refinement of the bins and the reference cut, or handed
+    ## in by the stacked-instrument call as `.Dref`) and its lowest/highest code per bin.
+    if (slack_on) {
+      if (is.null(.Dref)) {
+        ds <- dslack_ref(data[[D]], data[[Dbincol]], spec_slack, if (is.na(wvar)) NULL else data[[wvar]], label = D)
+        data.table::set(data, j = "D.ref__", value = ds$ref)
+        binning_Dslack <- list(spec = bin_info(spec_slack)$spec, intervals = ds$intervals)
+      } else {
+        data.table::set(data, j = "D.ref__", value = as.integer(data[[.Dref]]))
+        binning_Dslack <- list(spec = NULL, intervals = NULL)
+      }
+      slack_lut <- dslack_lut(data[[Dbincol]], data[["D.ref__"]])
+      binning_Dslack$lut <- slack_lut
+    }
   } else {
     J=Inf;Dbincol=NULL
   }
@@ -3322,6 +3378,12 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
         by = kr_by
       ]
     }
+    ## Dcut.slack: add each row's slack pseudo-outcome (that of both cells for summed rows), which relaxes the
+    ## inequality by the most coarsening bias that the reference first stages allow (see dslack_S()).
+    if (slack_on) {
+      data[condition == "KR", Q := Q + dslack_S(D.ref__, dval, slack_lut)]
+      if (!is.null(kr_sums)) data[condition == "KR", Q := Q + dslack_S(D.ref__, dmin__, slack_lut)]
+    }
     data[, dmin__ := NULL]
   }
 
@@ -4306,6 +4368,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
     Ylookup = Ylookup,
     binning = c(if (need_binarized_Z) list(Z = binning_Z),
                 if (need_binarized_D) list(D = binning_D),
+                if (slack_on) list(Dslack = binning_Dslack),
                 if ("KR" %in% condition) list(Y = binning_Y))
   ))
   return(out)

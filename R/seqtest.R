@@ -112,6 +112,9 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
   if (any(c("condition", "fml", "linearD") %in% names(dots))) {
     stop("`fml`, `condition` and `linearD` are handled by seqtest() itself.", call. = FALSE)
   }
+  if ("Dcut.slack" %in% names(dots)) {
+    stop("seqtest() does not support `Dcut.slack`: it bins D itself, so the slack would be zero.", call. = FALSE)
+  }
   if ("Dcut" %in% names(dots)) {
     stop("seqtest() has no `Dcut`: use `D1cut` for D1 and `D2cut`/`D2Tcut` for D2.", call. = FALSE)
   }

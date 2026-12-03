@@ -7584,6 +7584,58 @@ bin_col <- function(data, var, spec, wvar, newvar, arg, max_none = 100L) {
   dt
 }
 
+#####coarsening slack for KR (Dcut.slack) #######
+## Reference partition of the treatment for the coarsening-robust KR test: the common refinement of the
+## coarse bins `coarse` (the codes montest() tests with) and the bins of `x` (raw D) under `spec`. Both
+## partitions are intervals in x, so ordering the (coarse, fine) pairs lexicographically orders the
+## refinement in x; the reference codes are 0, 1, ... in that order. Returns the code per element (NA where
+## x or coarse is NA) and, per reference code, the observed range of x.
+dslack_ref <- function(x, coarse, spec, w = NULL, label = "D") {
+  fine <- bin_vec(x, spec, w, label = label)
+  ok <- !is.na(x) & !is.na(coarse) & !is.na(fine)
+  pairs <- unique(data.table::data.table(c = coarse[ok], f = fine[ok]))
+  data.table::setorderv(pairs, c("c", "f"))
+  pairs[, r := seq_len(.N) - 1L]
+  ref <- rep(NA_integer_, length(x))
+  ref[ok] <- pairs$r[match(paste(coarse[ok], fine[ok]), paste(pairs$c, pairs$f))]
+  rng <- data.table::data.table(r = ref[ok], v = x[ok])[, .(from = min(v), to = max(v)), keyby = r]
+  list(ref = ref, intervals = bin_intervals(rng$from, rng$to))
+}
+
+## Spec of the reference partition from `Dcut.slack`: a single whole number L means L bins of the same type as
+## the treatment's own spec `spec_D`; otherwise any spec parse_bin_spec() accepts ("none", "equisized:L", cuts).
+resolve_slack_spec <- function(slack, spec_D) {
+  ## A single number is a bin count here (unlike `Dcut`, where it is one cut point).
+  if (is.numeric(slack) && length(slack) == 1L && is.finite(slack) && slack == round(slack)) {
+    if (slack < 2) stop("`Dcut.slack` must be at least 2.", call. = FALSE)
+    if (spec_D$type != "count") {
+      stop("`Dcut.slack = ", slack, "` takes its bin type from `Dcut`, which is not \"equisized:K\" or ",
+           "\"equidistant:K\". Give a full spec instead, e.g. `Dcut.slack = \"equisized:", slack,
+           "\"`, `\"none\"` or cut points.", call. = FALSE)
+    }
+    return(list(type = "count", n = as.integer(slack), grid = spec_D$grid))
+  }
+  parse_bin_spec(slack, "Dcut.slack")
+}
+
+## Lowest and highest reference code within each coarse bin (`dval`).
+dslack_lut <- function(coarse, ref) {
+  ok <- !is.na(coarse) & !is.na(ref)
+  data.table::data.table(dval = coarse[ok], r = ref[ok])[, .(lo = min(r), hi = max(r)), keyby = dval]
+}
+
+## Slack pseudo-outcome of a KR row in coarse bin `dval`: the number of interior reference thresholds of the
+## bin that D lies at or above, clip(r - lo, 0, hi - lo). Its instrument contrast is the sum of the fine
+## first stages at the interior thresholds, an upper bound (under fine monotonicity) on the mass of units the
+## instrument moves within the bin, which bounds the coarsening bias of every KR inequality in that bin.
+dslack_S <- function(ref, dval, lut) {
+  i <- match(dval, lut$dval)
+  lo <- lut$lo[i]; hi <- lut$hi[i]
+  s <- pmin(pmax(ref - lo, 0), hi - lo)
+  s[is.na(s)] <- 0
+  as.numeric(s)
+}
+
 ## What montest() reports in `$binning` for one variable: the spec as text and the intervals the codes stand for,
 ## for cuts those of the cut points and for a count, given the values `x` and their codes `b`, the observed range of
 ## each bin (NULL when the count left the values as they are).

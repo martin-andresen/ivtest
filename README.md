@@ -59,7 +59,7 @@ estimation may be computationally heavy. Reduce computation time by reducing Dsu
 Zsubsets, Ysubsets, using conditions that are simpler to test (e.g. condition="simple" or 
 condition="MW" rather than condition="KR"), or reduce the number of inner folds.
 
-The package is developed as part of the paper "Testing the Monotonicity Assumption in Instrumental Variable Models", joint with Tymon Słoczyński and Martin Huber
+The package is developed as part of the paper "Testing Monotonicity and instrument validity: Methods and Evidence from the Applied IV Literature", joint with Tymon Słoczyński and Martin Huber
 
 ## Author
 Martin Eckhoff Andresen, Department of Economics, University of Oslo

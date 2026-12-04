@@ -1,8 +1,7 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^LICENSE\.md$
-^README\.Rmd$
-usethis::use_build_ignore("sims")
+^sims$
 ^data-raw$
 ^\.claude$
 ^dev$

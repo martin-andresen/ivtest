@@ -16,8 +16,8 @@ dgp <- function(sc) {
   data.frame(y, x, d, z)
 }
 fit <- function(dat, method = "legacy", ...) {
-  options(montest.adaptive_method = method)
-  tryCatch(montest(y ~ x | d ~ z, data = dat, condition = "MW", progress = FALSE,
+  options(ivtest.adaptive_method = method)
+  tryCatch(ivtest(y ~ x | d ~ z, data = dat, condition = "MW", progress = FALSE,
                    Rparameters = list(num.threads = threads), ...), error = function(e) { message(conditionMessage(e)); NULL })
 }
 pv <- function(o, nm) if (is.null(o)) NA_real_ else o$minp[[nm]]

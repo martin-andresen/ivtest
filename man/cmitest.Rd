@@ -72,7 +72,7 @@ Tests \eqn{H_0: E[m_j(W) | X] \ge 0} almost surely for all \eqn{j = 1,\dots,k}, 
 more columns (continuous and/or discrete; more than three conditioning variables is rarely practical,
 because the number of boxes grows like \eqn{(2r)^{d_c}}). This follows Andrews and Shi (2013, Econometrica),
 Section 9 (countable-cube instrument functions, asymptotic GMS critical value), and is intended as a
-benchmark for the conditional-moment (Mourifie-Wan) tests in \code{\link{montest}}.
+benchmark for the conditional-moment (Mourifie-Wan) tests in \code{\link{ivtest}}.
 }
 \details{
 The conditional inequalities are converted into the unconditional moments \eqn{E[m_j(W) g(X)] \ge 0}

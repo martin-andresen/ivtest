@@ -1,19 +1,19 @@
 #' Tests of sequential-treatment IV conditions with two treatments
 #'
-#' \code{seqtest()} is a thin wrapper around \code{\link{montest}} for an instrument Z and two
+#' \code{seqtest()} is a thin wrapper around \code{\link{ivtest}} for an instrument Z and two
 #' (sequential) treatments D1 and D2, written \code{Y ~ X | FE | D1 + D2 ~ Z}. It parses the formula,
-#' translates each requested condition into the appropriate \code{montest()} call and passes
+#' translates each requested condition into the appropriate \code{ivtest()} call and passes
 #' all other arguments straight through. The conditions are
 #' \describe{
 #'   \item{\code{"KRD"}}{The Kwon-Roth conditions with D1 as the treatment and D2 as the only outcome,
-#'     i.e. \code{montest(D2 ~ X | FE | D1 ~ Z, condition = "KR")}.}
+#'     i.e. \code{ivtest(D2 ~ X | FE | D1 ~ Z, condition = "KR")}.}
 #'   \item{\code{"KRDY"}}{The Kwon-Roth conditions with D1 as the treatment and (D2, Y) jointly as the
-#'     outcome, i.e. \code{montest(D2 + Y ~ X | FE | D1 ~ Z, condition = "KR")}. The sets A range over the
+#'     outcome, i.e. \code{ivtest(D2 + Y ~ X | FE | D1 ~ Z, condition = "KR")}. The sets A range over the
 #'     joint support of the binned outcomes; the \code{yval} labels in \code{$results} list the
 #'     (D2, Y) tuples in each set and \code{$Ylookup} of the fit decodes them. Requires Y.}
 #'   \item{\code{"KRDY2"}}{The intersection of two sets of Kwon-Roth conditions (use case 2): KR with D1 as the
 #'     treatment and (D2, Y) jointly as the outcome (as \code{"KRDY"}), and KR with D2 as the treatment and Y as the
-#'     outcome. The two problems are stacked as blocks of one \code{montest()} call using its \code{block} argument
+#'     outcome. The two problems are stacked as blocks of one \code{ivtest()} call using its \code{block} argument
 #'     (cluster = the unit, or the user's \code{cluster}), so \code{pool = "block"} and \code{select = "block"}
 #'     pool or select across them and everything is corrected as one family. Y is binned once (\code{Ysubsets},
 #'     \code{gridtypeY}); D1 and D2 are binned by role (see below); \code{block} may not be passed. D1, D2 and Y may
@@ -23,14 +23,14 @@
 #'   \item{\code{"FSD"}}{The first stage difference condition
 #'     \eqn{E[D1|Z=1]-E[D1|Z=0] \ge E[D2|Z=1]-E[D2|Z=0]}, tested as the simple first stage condition for the
 #'     constructed treatment D1 - D2 (shifted by 1 and scored linearly), i.e.
-#'     \code{montest(~ X | FE | D1 - D2 + 1 ~ Z, condition = "simple", linearD = TRUE)}. D2 need not be
+#'     \code{ivtest(~ X | FE | D1 - D2 + 1 ~ Z, condition = "simple", linearD = TRUE)}. D2 need not be
 #'     nested in D1. Rejected unless D1 and D2 are both binary.}
 #'   \item{\code{"FSS"}}{The flipped first stage difference, i.e. the first stage sum
 #'     \eqn{E[D1|Z=1]-E[D1|Z=0] + E[D2|Z=1]-E[D2|Z=0] \ge 0}, which is the first stage difference for D1 and
 #'     1 - D2 (and equals the sum of the concordant-cell conditions (1,1) and (0,0) of the KR conditions with D2
 #'     as outcome, whereas \code{"FSD"} is the sum of the discordant-cell conditions). It is tested as the simple first
 #'     stage condition for the constructed treatment D1 + D2 (support \{0,1,2\}, scored linearly), i.e.
-#'     \code{montest(~ X | FE | D1 + D2 ~ Z, condition = "simple", linearD = TRUE)}. It has power when D2 moves
+#'     \code{ivtest(~ X | FE | D1 + D2 ~ Z, condition = "simple", linearD = TRUE)}. It has power when D2 moves
 #'     against D1 among compliers (e.g. a programme that is rarely repeated), where the complier slack is in the
 #'     discordant cells. Together with \code{"FSD"}, the conditions imply \eqn{|\Delta E[D2]| \le \Delta E[D1]}.
 #'     Rejected unless D1 and D2 are both binary.}
@@ -39,20 +39,20 @@
 #'     \eqn{1\{D1=1,D2=0,Y\in b\} - 1\{D1=0,D2=1,Y\in b\}}, i.e. the first stage of \eqn{(D1-D2)1\{Y\in b\}} is nonnegative. The bins
 #'     are the \code{yval} margin, so \code{pool = "yval"} and \code{select = "yval"} pool or select across bins (pooling all bins gives
 #'     \code{"FSD"}). Y is binned with \code{Ysubsets}/\code{gridtypeY}; \code{$Wlookup} decodes the (D2, Y-bin) codes. Requires Y;
-#'     rejected unless D1 and D2 are both binary. Implemented by \code{montest()}'s \code{kr_sums} argument.}
+#'     rejected unless D1 and D2 are both binary. Implemented by \code{ivtest()}'s \code{kr_sums} argument.}
 #'   \item{\code{"FSSY"}}{\code{"FSS"} localized in bins of Y, as \code{"FSDY"} but with the summed concordant cells
 #'     \eqn{1\{D1=1,D2=1,Y\in b\} - 1\{D1=0,D2=0,Y\in b\}}, i.e. the first stage of \eqn{(D1+D2-1)1\{Y\in b\}} is nonnegative.}
 #'   \item{\code{"MWD"}}{The Mourifie-Wan conditions with D1 as the treatment and D2 as the outcome,
-#'     i.e. \code{montest(D2 ~ X | D1 ~ Z, condition = "MW")}. As for \code{montest}'s \code{"MW"}, Z must be
+#'     i.e. \code{ivtest(D2 ~ X | D1 ~ Z, condition = "MW")}. As for \code{ivtest}'s \code{"MW"}, Z must be
 #'     binary and \code{fml} may not contain fixed effects. D1 may be multivalued and ordered: the endpoint
 #'     conditions are then pointwise sign restrictions, and the interior values are tested with outcome sets
-#'     learned on the training half (see \code{montest}); the forest search it requires runs automatically.}
+#'     learned on the training half (see \code{ivtest}); the forest search it requires runs automatically.}
 #'   \item{\code{"MWDY"}}{As \code{"MWD"} with (D2, Y) as outcomes, i.e.
-#'     \code{montest(D2 + Y ~ X | D1 ~ Z, condition = "MW")}; each outcome is residualized separately (see
+#'     \code{ivtest(D2 + Y ~ X | D1 ~ Z, condition = "MW")}; each outcome is residualized separately (see
 #'     \code{Y.res}) and all enter the forest. Requires Y.}
 #'   \item{\code{"MWDY2"}}{The intersection of two sets of Mourifie-Wan conditions, mirroring \code{"KRDY2"}: MW with
 #'     D1 as the treatment and (D2, Y) as outcomes (as \code{"MWDY"}), and MW with D2 as the treatment and Y as the
-#'     outcome. The two problems are stacked as blocks of one \code{montest()} call (\code{block = }; cluster = the unit,
+#'     outcome. The two problems are stacked as blocks of one \code{ivtest()} call (\code{block = }; cluster = the unit,
 #'     or the user's \code{cluster}), so \code{pool = "block"} and \code{select = "block"} pool or select across them
 #'     and everything is corrected as one family. The first outcome column is D2 in block 1 and a constant in block 2,
 #'     the Y columns are shared; outcomes are residualized and nuisances fitted within each block, and Y is not binned.
@@ -64,17 +64,17 @@
 #' }
 #'
 #' \strong{Binning of D1, D2 and Y.} Pass D1, D2 and Y unbinned; seqtest bins each variable according to its role, with
-#' the syntax of \code{montest}'s \code{Dcut}. D1 is always a treatment (\code{D1cut}). D2 is a treatment in the second block of
+#' the syntax of \code{ivtest}'s \code{Dcut}. D1 is always a treatment (\code{D1cut}). D2 is a treatment in the second block of
 #' \code{"KRDY2"} and \code{"MWDY2"} (\code{D2Tcut}, by default as D1) and an outcome or conditioning variable W otherwise
 #' (\code{D2cut}, by default as \code{D2Tcut} for the KR conditions and \code{"none"} for the MW conditions, whose outcomes need
 #' no binning). Y is binned for the KR conditions (\code{Ycut}). Every default is \code{"equisized:4"}, which leaves a variable
 #' with at most four values as it is. Binning W only changes the family of outcome events that are tested (power). Binning a
 #' treatment is a legitimate choice, but it changes the exclusion restriction that is tested: Z may then affect W only through
 #' the binned treatment. The blocks are separate testing problems, so D2 may be coded differently as a treatment than as W,
-#' and differently from D1. \code{montest()} is told not to bin again.
+#' and differently from D1. \code{ivtest()} is told not to bin again.
 #'
 #' \strong{How the tests localize.} The Kwon-Roth conditions localize in the conditioning variables (D2, or
-#' (D2, Y)) through the margin cells, which are tested with the sample split and selection of cells or globally (see \code{montest}); with covariates in X
+#' (D2, Y)) through the margin cells, which are tested with the sample split and selection of cells or globally (see \code{ivtest}); with covariates in X
 #' the search additionally looks for violating subgroups in X within the cells (and can pool or select across them). The Mourifie-Wan conditions have no cells: the conditioning variables (D2, Y) and
 #' X enter as features of the forest, so the search itself localizes jointly in (D2, X) or (D2, Y, X).
 #'
@@ -92,19 +92,19 @@
 #'   values), or a strictly increasing numeric vector of cut points giving left-open, right-closed bins, so \code{D1cut = 0}
 #'   codes D1 as 0 | above 0 and \code{D2cut = c(0, 1)} codes D2 as 0 | 1 | 2 or more. Ignored by the FS conditions (and
 #'   \code{Ycut} by the MW conditions).
-#' @param ... Further arguments passed unchanged to \code{\link{montest}} (e.g. \code{stack = FALSE} to run
+#' @param ... Further arguments passed unchanged to \code{\link{ivtest}} (e.g. \code{stack = FALSE} to run
 #'   the margins sequentially, or \code{Zcut}). The deprecated \code{Dsubsets}/\code{gridtypeD} and
 #'   \code{Ysubsets}/\code{gridtypeY} are mapped to \code{D1cut} and \code{Ycut} with a warning; \code{Dcut} is not accepted.
 #'
-#' @return An object of class \code{"seqtest"}. With one condition, the full \code{montest} output for
+#' @return An object of class \code{"seqtest"}. With one condition, the full \code{ivtest} output for
 #'   that condition plus \code{condition} and \code{call}. With several conditions, one full
-#'   \code{montest} object per condition (named by condition, each with its own
+#'   \code{ivtest} object per condition (named by condition, each with its own
 #'   \code{minp}), plus a top-level \code{minp} (a single named vector) in which the test-sample
 #'   p-values of all cells of all conditions are corrected as one family (Holm, Hochberg, BH, BY and Cauchy
-#'   combination), \code{condition}, \code{call} and \code{version} (see \code{\link{montest_version}}). Pooling or selection across conditions
+#'   combination), \code{condition}, \code{call} and \code{version} (see \code{\link{ivtest_version}}). Pooling or selection across conditions
 #'   (\code{pool}/\code{select = "condition"}) is not available; each condition is fit separately.
 #'
-#' @seealso montest
+#' @seealso ivtest
 #' @export
 seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2Tcut = NULL, Ycut = NULL, ...) {
   mc <- match.call()
@@ -119,7 +119,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
     stop("seqtest() has no `Dcut`: use `D1cut` for D1 and `D2cut`/`D2Tcut` for D2.", call. = FALSE)
   }
   ## Binning specs. The deprecated Dsubsets/gridtypeD and Ysubsets/gridtypeY are read from `...` (and
-  ## removed from it): D1 and Y are binned here, never by montest(). Zcut/Zsubsets pass through to montest().
+  ## removed from it): D1 and Y are binned here, never by ivtest(). Zcut/Zsubsets pass through to ivtest().
   spec_D1 <- resolve_bin_spec(D1cut, dots[["Dsubsets"]], if (is.null(dots[["gridtypeD"]])) "equisized" else dots[["gridtypeD"]],
                               !is.null(dots[["Dsubsets"]]), !is.null(dots[["gridtypeD"]]), "D1cut", "`Dsubsets`/`gridtypeD`")
   spec_Y <- resolve_bin_spec(Ycut, dots[["Ysubsets"]], if (is.null(dots[["gridtypeY"]])) "equisized" else dots[["gridtypeY"]],
@@ -204,7 +204,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
   ## KRDY2/MWDY2; D2Tcut, default as D1) and an outcome/conditioning variable W (KRD*, MWD*, block 1 of the
   ## *2 conditions; D2cut, default as D2Tcut for the KR conditions and "none" for the MW conditions, whose
   ## outcomes need no binning). Y is binned for the KR conditions (Ycut). The default is equisized:4.
-  ## Everything is binned here and montest() is told not to bin again (Dcut = Ycut = "none").
+  ## Everything is binned here and ivtest() is told not to bin again (Dcut = Ycut = "none").
   wcol <- function() if (is.null(dots$weight)) NULL else data[[dots$weight]]
   make_bins <- function(kr) {
     sT <- if (is.null(spec_T)) spec_D1 else spec_T
@@ -225,16 +225,16 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       dots_c <- dots
       data.table::set(dat_c, j = D1, value = bv$d1)
       data.table::set(dat_c, j = D2, value = bv$d2w)
-      ## D1 and D2 are binned above and, for the KR conditions, Y here, so montest() must not bin again.
+      ## D1 and D2 are binned above and, for the KR conditions, Y here, so ivtest() must not bin again.
       if (kr && grepl("Y$", cond)) {
         for (v in Y) data.table::set(dat_c, j = v, value = bin_vec(dat_c[[v]], spec_Y, wcol(), v))
       }
       dots_c$Dcut <- "none"
       if (kr) dots_c$Ycut <- "none"
-      fits[[cond]] <- do.call(montest, c(list(fml = f, data = dat_c,
+      fits[[cond]] <- do.call(ivtest, c(list(fml = f, data = dat_c,
                                               condition = substr(cond, 1L, 2L)), dots_c))
     } else if (cond == "KRDY2") {
-      ## Two KR problems stacked as blocks of one montest() call:
+      ## Two KR problems stacked as blocks of one ivtest() call:
       ##   block 1: treatment D1, outcome = joint code of (D2, binned Y)
       ##   block 2: treatment D2, outcome = binned Y
       ## Both copies of a unit share a cluster id, so sample splitting keeps them together.
@@ -268,11 +268,11 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       args$cluster <- if (is.null(dots$cluster)) st_id else dots$cluster
       f <- make_fml(st_W, as.name(st_T))
       ## Everything is binned above; the W code takes one value per (D2, Y-bin) cell, so "none" must allow them all.
-      fits[[cond]] <- do.call(montest, c(list(fml = f, data = st, condition = "KR", block = st_blk,
+      fits[[cond]] <- do.call(ivtest, c(list(fml = f, data = st, condition = "KR", block = st_blk,
                                               Dcut = "none", Ycut = "none"), args))
       fits[[cond]]$Wlookup <- wlookup
     } else if (cond == "MWDY2") {
-      ## Two MW problems stacked as blocks of one montest() call:
+      ## Two MW problems stacked as blocks of one ivtest() call:
       ##   block 1: treatment D1, outcomes (D2, Y)
       ##   block 2: treatment D2, outcomes (0, Y)
       ## The first outcome column is D2 in block 1 and a constant in block 2 (D2 is the
@@ -297,12 +297,12 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       args <- dots
       args$cluster <- if (is.null(dots$cluster)) st_id else dots$cluster
       f <- make_fml(c(st_O, Y), as.name(st_T))
-      ## With `block`, D must not need binning (see montest()); the treatments are binned above.
-      fits[[cond]] <- do.call(montest, c(list(fml = f, data = st, condition = "MW", block = st_blk,
+      ## With `block`, D must not need binning (see ivtest()); the treatments are binned above.
+      fits[[cond]] <- do.call(ivtest, c(list(fml = f, data = st, condition = "MW", block = st_blk,
                                               Dcut = "none"), args))
     } else if (cond %in% c("FSDY", "FSSY")) {
       ## FSDY/FSSY: FSD/FSS within pre-specified Y-bins b. KR with treatment D1 and outcome W = (D2, binned Y), but
-      ## with one summed cell per bin (montest's `kr_sums`):
+      ## with one summed cell per bin (ivtest's `kr_sums`):
       ##   FSDY: 1{D1=1, D2=0, Y in b} - 1{D1=0, D2=1, Y in b}  (= (d1 - d2) 1{Y in b}, the discordant cells)
       ##   FSSY: 1{D1=1, D2=1, Y in b} - 1{D1=0, D2=0, Y in b}  (= (d1 + d2 - 1) 1{Y in b}, the concordant cells)
       ## so that pool/select = "yval" work across bins; pooling all bins gives FSD/FSS.
@@ -329,7 +329,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
                                      w_hi = cell_code(d_hi, bins), w_lo = cell_code(1L - d_hi, bins))
       args <- dots
       f <- make_fml(st_W, as.name(D1))
-      fits[[cond]] <- do.call(montest, c(list(fml = f, data = dat, condition = "KR", kr_sums = sums,
+      fits[[cond]] <- do.call(ivtest, c(list(fml = f, data = dat, condition = "KR", kr_sums = sums,
                                               Ycut = "none"), args))
       fits[[cond]]$Wlookup <- wlookup
     } else {
@@ -337,7 +337,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       ## {-1,0,1} (D2 need not be nested in D1) and is scored linearly, so the
       ## first stage of D1 - D2 is exactly the difference in first stages. The
       ## +1 shift keeps the support at {0,1,2}: if a sample only contains two of
-      ## the three values, montest's downgrade to a binary treatment then sees
+      ## the three values, ivtest's downgrade to a binary treatment then sees
       ## {0,1} instead of {-1,0}.
       d1 <- as.integer(data[[D1]] == max(data[[D1]], na.rm = TRUE))
       d2 <- as.integer(data[[D2]] == max(data[[D2]], na.rm = TRUE))
@@ -348,20 +348,20 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
       dat <- data.table::copy(data)
       data.table::set(dat, j = dd, value = if (cond == "FSS") d1 + d2 else d1 - d2 + 1L)
       f <- make_fml(NULL, as.name(dd))
-      fits[[cond]] <- do.call(montest, c(list(fml = f, data = dat, condition = "simple", linearD = TRUE), dots))
+      fits[[cond]] <- do.call(ivtest, c(list(fml = f, data = dat, condition = "simple", linearD = TRUE), dots))
     }
   }
 
-  ## One condition: the montest object itself, plus the call.
+  ## One condition: the ivtest object itself, plus the call.
   if (length(fits) == 1L) {
     fit <- fits[[1L]]
-    names(fit)[names(fit) == "call"] <- "montest_call"
+    names(fit)[names(fit) == "call"] <- "ivtest_call"
     return(structure(c(fit, list(condition = condition, call = mc)), class = "seqtest"))
   }
 
-  ## Several conditions: one full montest object per condition, and a top-level
+  ## Several conditions: one full ivtest object per condition, and a top-level
   ## minp from correcting the test-sample p-values of ALL cells of ALL conditions
-  ## as one family (same recipe as montest's own minp). Holm, Hochberg, BH and BY
+  ## as one family (same recipe as ivtest's own minp). Holm, Hochberg, BH and BY
   ## are valid under the dependence between conditions (same data), as is CCT.
   praw <- unlist(lapply(fits, function(x) x$results[train == FALSE, p.raw]), use.names = FALSE)
   praw <- replace(praw, is.na(praw), 1)
@@ -373,7 +373,7 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
   )
   names(minp)[2:5] <- paste0("p.", c("holm", "hochberg", "BH", "BY"))
 
-  structure(c(fits, list(minp = minp, condition = condition, call = mc, version = montest_version())),
+  structure(c(fits, list(minp = minp, condition = condition, call = mc, version = ivtest_version())),
             class = "seqtest")
 }
 
@@ -382,7 +382,7 @@ print.seqtest <- function(x, ...) {
   if (length(x$condition) == 1L) {
     cat("seqtest, condition", x$condition, ": minimum p-values\n")
     print(signif(x$minp, 4))
-    cat("\nFull montest output is stored in the object; components: ",
+    cat("\nFull ivtest output is stored in the object; components: ",
         paste(setdiff(names(x), c("condition", "call")), collapse = ", "), "\n", sep = "")
   } else {
     cat("seqtest, conditions", paste(x$condition, collapse = ", "),

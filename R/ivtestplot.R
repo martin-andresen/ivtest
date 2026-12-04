@@ -1,7 +1,7 @@
-#' Plot montest results
+#' Plot ivtest results
 #'
-#' \code{montestplot()} visualizes the covariate imbalance of the testing subset selected
-#' by \code{montest()}, the cutoff-selection curve that produced it, and, optionally, the
+#' \code{ivtestplot()} visualizes the covariate imbalance of the testing subset selected
+#' by \code{ivtest()}, the cutoff-selection curve that produced it, and, optionally, the
 #' shares of the selected subset across pooled margin dimensions.
 #'
 #' The first panel is a bar plot of standardized differences in covariate means between
@@ -14,7 +14,7 @@
 #' test-sample share with the full-sample share across the specified margin variables,
 #' using \code{object$shares}.
 #'
-#' @param object An object returned by \code{montest()} for a single search method,
+#' @param object An object returned by \code{ivtest()} for a single search method,
 #'   expected to contain elements such as \code{results}, \code{Xmeans},
 #'   \code{Xmeans_all}, \code{XSD}, \code{grid}, and optionally \code{shares}.
 #' @param sample Optional sample index to plot. If \code{NULL}, the function attempts to
@@ -28,12 +28,12 @@
 #'
 #' @details
 #' \code{Xmeans}, \code{Xmeans_all}, \code{XSD}, \code{shares}, \code{grid}, and
-#' \code{results} are all keyed by whichever of \code{montest()}'s pool/select dimensions
+#' \code{results} are all keyed by whichever of \code{ivtest()}'s pool/select dimensions
 #' (\code{zmargin}, \code{dval}, \code{yval}, \code{condition}, \code{equation},
 #' \code{sample}) were \emph{not} pooled when the object was produced -- i.e. their row
 #' structure depends on the \code{pool}/\code{select} choices made in the original
-#' \code{montest()} call, and can range from a single pooled row to one row per
-#' sample/margin combination. \code{montestplot()} recovers this key structure from
+#' \code{ivtest()} call, and can range from a single pooled row to one row per
+#' sample/margin combination. \code{ivtestplot()} recovers this key structure from
 #' \code{object$results}' column names, locates the tested subset with the strongest
 #' violation (smallest test-sample p-value, optionally restricted to \code{sample}), and
 #' plots the matching row(s) rather than assuming a fixed layout.
@@ -64,7 +64,7 @@
 #'
 #' @examples
 #' \dontrun{
-#' out <- montest(
+#' out <- ivtest(
 #'   data = mydata,
 #'   D = "D",
 #'   Z = "Z",
@@ -74,26 +74,26 @@
 #' )
 #'
 #' # Plot default summary: standardized differences + cutoff-selection curve
-#' montestplot(out$forest)
+#' ivtestplot(out$forest)
 #'
 #' # Add all stored margin-share panels
-#' montestplot(out$forest, margins = "all", numX = 8)
+#' ivtestplot(out$forest, margins = "all", numX = 8)
 #'
 #' # Skip the cutoff-selection panel
-#' montestplot(out$forest, grid = FALSE)
+#' ivtestplot(out$forest, grid = FALSE)
 #' }
 #'
-#' @seealso montest
+#' @seealso ivtest
 #' @export
 
-montestplot <- function(object, sample = NULL, margins = NULL, grid = TRUE, numX = 10) {
+ivtestplot <- function(object, sample = NULL, margins = NULL, grid = TRUE, numX = 10) {
 
   if (isFALSE(object$options$local)) {
-    stop("`montestplot()` is not available for results without a subgroup search (no covariates and no ",
+    stop("`ivtestplot()` is not available for results without a subgroup search (no covariates and no ",
          "selection over margins): there is no tested subset, search grid or covariate balance to plot.", call. = FALSE)
   }
 
-  ## montest()'s fixed vocabulary of pool/select dimensions. Xmeans/
+  ## ivtest()'s fixed vocabulary of pool/select dimensions. Xmeans/
   ## Xmeans_all/XSD/shares/grid/results are all keyed by whichever of these
   ## were *not* pooled -- this lets us recover that key structure purely
   ## from the column names actually present, instead of assuming a fixed
@@ -102,27 +102,27 @@ montestplot <- function(object, sample = NULL, margins = NULL, grid = TRUE, numX
 
   ## `$grid` (and Xmeans/Xmeans_all/XSD/shares) are only ever recorded for
   ## testtype = "forest" results -- CART_test() never builds them. Since
-  ## grid = TRUE is the default, a bare montestplot(cart_object) call would
+  ## grid = TRUE is the default, a bare ivtestplot(cart_object) call would
   ## otherwise fail with a generic "nothing to plot" message; naming CART
   ## specifically here is far more actionable. `object$options$testtype`
-  ## (added alongside `object$call` in montest()'s return value) makes this
+  ## (added alongside `object$call` in ivtest()'s return value) makes this
   ## precise instead of guessing from `is.null(object$grid)` alone.
   if (isTRUE(grid)) {
     testtype_used <- object$options$testtype
     if (identical(testtype_used, "CART")) {
       stop(
-        "montestplot()'s cutoff-selection panel (grid = TRUE, the default) requires ",
+        "ivtestplot()'s cutoff-selection panel (grid = TRUE, the default) requires ",
         "testtype = \"forest\" results; `object` was estimated with testtype = \"CART\", ",
         "which does not record $grid. Re-fit with testtype = \"forest\", or call ",
-        "montestplot(object, grid = FALSE) to skip this panel.",
+        "ivtestplot(object, grid = FALSE) to skip this panel.",
         call. = FALSE
       )
     }
     if (is.null(object$grid)) {
       stop(
-        "montestplot()'s cutoff-selection panel (grid = TRUE, the default) requires ",
+        "ivtestplot()'s cutoff-selection panel (grid = TRUE, the default) requires ",
         "`object$grid`, which is not present on this object. Call ",
-        "montestplot(object, grid = FALSE) to skip this panel.",
+        "ivtestplot(object, grid = FALSE) to skip this panel.",
         call. = FALSE
       )
     }
@@ -190,7 +190,7 @@ montestplot <- function(object, sample = NULL, margins = NULL, grid = TRUE, numX
 
     if (length(rows) == 0L) {
       ## The winning cell's test statistic was pooled across sample halves
-      ## (montest()'s pool = "sample" design), but Xmeans/XSD are
+      ## (ivtest()'s pool = "sample" design), but Xmeans/XSD are
       ## always kept by-sample, so no single row matches exactly. Fall back
       ## to averaging the per-sample rows sharing the remaining keys.
       target_nosample <- target[, setdiff(names(target), "sample"), with = FALSE]
@@ -330,7 +330,7 @@ montestplot <- function(object, sample = NULL, margins = NULL, grid = TRUE, numX
     ## The label anchor needs to sit a small, fixed physical distance below
     ## the axis (matching the `gap_in` budgeted into the margin above). A
     ## plain `par("usr")[3] - 0.05` offset is in *data* units, so its
-    ## physical size swings with the y-axis's scale -- for montest()'s
+    ## physical size swings with the y-axis's scale -- for ivtest()'s
     ## standardized differences (typically well under 1 in magnitude), that
     ## alone can eat most or all of the reserved margin before any text is
     ## drawn, pushing (with adj = 1, srt = 45 extending the label down and

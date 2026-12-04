@@ -34,34 +34,34 @@ values), or a strictly increasing numeric vector of cut points giving left-open,
 codes D1 as 0 | above 0 and \code{D2cut = c(0, 1)} codes D2 as 0 | 1 | 2 or more. Ignored by the FS conditions (and
 \code{Ycut} by the MW conditions).}
 
-\item{...}{Further arguments passed unchanged to \code{\link{montest}} (e.g. \code{stack = FALSE} to run
+\item{...}{Further arguments passed unchanged to \code{\link{ivtest}} (e.g. \code{stack = FALSE} to run
 the margins sequentially, or \code{Zcut}). The deprecated \code{Dsubsets}/\code{gridtypeD} and
 \code{Ysubsets}/\code{gridtypeY} are mapped to \code{D1cut} and \code{Ycut} with a warning; \code{Dcut} is not accepted.}
 }
 \value{
-An object of class \code{"seqtest"}. With one condition, the full \code{montest} output for
+An object of class \code{"seqtest"}. With one condition, the full \code{ivtest} output for
   that condition plus \code{condition} and \code{call}. With several conditions, one full
-  \code{montest} object per condition (named by condition, each with its own
+  \code{ivtest} object per condition (named by condition, each with its own
   \code{minp}), plus a top-level \code{minp} (a single named vector) in which the test-sample
   p-values of all cells of all conditions are corrected as one family (Holm, Hochberg, BH, BY and Cauchy
-  combination), \code{condition}, \code{call} and \code{version} (see \code{\link{montest_version}}). Pooling or selection across conditions
+  combination), \code{condition}, \code{call} and \code{version} (see \code{\link{ivtest_version}}). Pooling or selection across conditions
   (\code{pool}/\code{select = "condition"}) is not available; each condition is fit separately.
 }
 \description{
-\code{seqtest()} is a thin wrapper around \code{\link{montest}} for an instrument Z and two
+\code{seqtest()} is a thin wrapper around \code{\link{ivtest}} for an instrument Z and two
 (sequential) treatments D1 and D2, written \code{Y ~ X | FE | D1 + D2 ~ Z}. It parses the formula,
-translates each requested condition into the appropriate \code{montest()} call and passes
+translates each requested condition into the appropriate \code{ivtest()} call and passes
 all other arguments straight through. The conditions are
 \describe{
   \item{\code{"KRD"}}{The Kwon-Roth conditions with D1 as the treatment and D2 as the only outcome,
-    i.e. \code{montest(D2 ~ X | FE | D1 ~ Z, condition = "KR")}.}
+    i.e. \code{ivtest(D2 ~ X | FE | D1 ~ Z, condition = "KR")}.}
   \item{\code{"KRDY"}}{The Kwon-Roth conditions with D1 as the treatment and (D2, Y) jointly as the
-    outcome, i.e. \code{montest(D2 + Y ~ X | FE | D1 ~ Z, condition = "KR")}. The sets A range over the
+    outcome, i.e. \code{ivtest(D2 + Y ~ X | FE | D1 ~ Z, condition = "KR")}. The sets A range over the
     joint support of the binned outcomes; the \code{yval} labels in \code{$results} list the
     (D2, Y) tuples in each set and \code{$Ylookup} of the fit decodes them. Requires Y.}
   \item{\code{"KRDY2"}}{The intersection of two sets of Kwon-Roth conditions (use case 2): KR with D1 as the
     treatment and (D2, Y) jointly as the outcome (as \code{"KRDY"}), and KR with D2 as the treatment and Y as the
-    outcome. The two problems are stacked as blocks of one \code{montest()} call using its \code{block} argument
+    outcome. The two problems are stacked as blocks of one \code{ivtest()} call using its \code{block} argument
     (cluster = the unit, or the user's \code{cluster}), so \code{pool = "block"} and \code{select = "block"}
     pool or select across them and everything is corrected as one family. Y is binned once (\code{Ysubsets},
     \code{gridtypeY}); D1 and D2 are binned by role (see below); \code{block} may not be passed. D1, D2 and Y may
@@ -71,14 +71,14 @@ all other arguments straight through. The conditions are
   \item{\code{"FSD"}}{The first stage difference condition
     \eqn{E[D1|Z=1]-E[D1|Z=0] \ge E[D2|Z=1]-E[D2|Z=0]}, tested as the simple first stage condition for the
     constructed treatment D1 - D2 (shifted by 1 and scored linearly), i.e.
-    \code{montest(~ X | FE | D1 - D2 + 1 ~ Z, condition = "simple", linearD = TRUE)}. D2 need not be
+    \code{ivtest(~ X | FE | D1 - D2 + 1 ~ Z, condition = "simple", linearD = TRUE)}. D2 need not be
     nested in D1. Rejected unless D1 and D2 are both binary.}
   \item{\code{"FSS"}}{The flipped first stage difference, i.e. the first stage sum
     \eqn{E[D1|Z=1]-E[D1|Z=0] + E[D2|Z=1]-E[D2|Z=0] \ge 0}, which is the first stage difference for D1 and
     1 - D2 (and equals the sum of the concordant-cell conditions (1,1) and (0,0) of the KR conditions with D2
     as outcome, whereas \code{"FSD"} is the sum of the discordant-cell conditions). It is tested as the simple first
     stage condition for the constructed treatment D1 + D2 (support \{0,1,2\}, scored linearly), i.e.
-    \code{montest(~ X | FE | D1 + D2 ~ Z, condition = "simple", linearD = TRUE)}. It has power when D2 moves
+    \code{ivtest(~ X | FE | D1 + D2 ~ Z, condition = "simple", linearD = TRUE)}. It has power when D2 moves
     against D1 among compliers (e.g. a programme that is rarely repeated), where the complier slack is in the
     discordant cells. Together with \code{"FSD"}, the conditions imply \eqn{|\Delta E[D2]| \le \Delta E[D1]}.
     Rejected unless D1 and D2 are both binary.}
@@ -87,20 +87,20 @@ all other arguments straight through. The conditions are
     \eqn{1\{D1=1,D2=0,Y\in b\} - 1\{D1=0,D2=1,Y\in b\}}, i.e. the first stage of \eqn{(D1-D2)1\{Y\in b\}} is nonnegative. The bins
     are the \code{yval} margin, so \code{pool = "yval"} and \code{select = "yval"} pool or select across bins (pooling all bins gives
     \code{"FSD"}). Y is binned with \code{Ysubsets}/\code{gridtypeY}; \code{$Wlookup} decodes the (D2, Y-bin) codes. Requires Y;
-    rejected unless D1 and D2 are both binary. Implemented by \code{montest()}'s \code{kr_sums} argument.}
+    rejected unless D1 and D2 are both binary. Implemented by \code{ivtest()}'s \code{kr_sums} argument.}
   \item{\code{"FSSY"}}{\code{"FSS"} localized in bins of Y, as \code{"FSDY"} but with the summed concordant cells
     \eqn{1\{D1=1,D2=1,Y\in b\} - 1\{D1=0,D2=0,Y\in b\}}, i.e. the first stage of \eqn{(D1+D2-1)1\{Y\in b\}} is nonnegative.}
   \item{\code{"MWD"}}{The Mourifie-Wan conditions with D1 as the treatment and D2 as the outcome,
-    i.e. \code{montest(D2 ~ X | D1 ~ Z, condition = "MW")}. As for \code{montest}'s \code{"MW"}, Z must be
+    i.e. \code{ivtest(D2 ~ X | D1 ~ Z, condition = "MW")}. As for \code{ivtest}'s \code{"MW"}, Z must be
     binary and \code{fml} may not contain fixed effects. D1 may be multivalued and ordered: the endpoint
     conditions are then pointwise sign restrictions, and the interior values are tested with outcome sets
-    learned on the training half (see \code{montest}); the forest search it requires runs automatically.}
+    learned on the training half (see \code{ivtest}); the forest search it requires runs automatically.}
   \item{\code{"MWDY"}}{As \code{"MWD"} with (D2, Y) as outcomes, i.e.
-    \code{montest(D2 + Y ~ X | D1 ~ Z, condition = "MW")}; each outcome is residualized separately (see
+    \code{ivtest(D2 + Y ~ X | D1 ~ Z, condition = "MW")}; each outcome is residualized separately (see
     \code{Y.res}) and all enter the forest. Requires Y.}
   \item{\code{"MWDY2"}}{The intersection of two sets of Mourifie-Wan conditions, mirroring \code{"KRDY2"}: MW with
     D1 as the treatment and (D2, Y) as outcomes (as \code{"MWDY"}), and MW with D2 as the treatment and Y as the
-    outcome. The two problems are stacked as blocks of one \code{montest()} call (\code{block = }; cluster = the unit,
+    outcome. The two problems are stacked as blocks of one \code{ivtest()} call (\code{block = }; cluster = the unit,
     or the user's \code{cluster}), so \code{pool = "block"} and \code{select = "block"} pool or select across them
     and everything is corrected as one family. The first outcome column is D2 in block 1 and a constant in block 2,
     the Y columns are shared; outcomes are residualized and nuisances fitted within each block, and Y is not binned.
@@ -113,20 +113,20 @@ all other arguments straight through. The conditions are
 }
 \details{
 \strong{Binning of D1, D2 and Y.} Pass D1, D2 and Y unbinned; seqtest bins each variable according to its role, with
-the syntax of \code{montest}'s \code{Dcut}. D1 is always a treatment (\code{D1cut}). D2 is a treatment in the second block of
+the syntax of \code{ivtest}'s \code{Dcut}. D1 is always a treatment (\code{D1cut}). D2 is a treatment in the second block of
 \code{"KRDY2"} and \code{"MWDY2"} (\code{D2Tcut}, by default as D1) and an outcome or conditioning variable W otherwise
 (\code{D2cut}, by default as \code{D2Tcut} for the KR conditions and \code{"none"} for the MW conditions, whose outcomes need
 no binning). Y is binned for the KR conditions (\code{Ycut}). Every default is \code{"equisized:4"}, which leaves a variable
 with at most four values as it is. Binning W only changes the family of outcome events that are tested (power). Binning a
 treatment is a legitimate choice, but it changes the exclusion restriction that is tested: Z may then affect W only through
 the binned treatment. The blocks are separate testing problems, so D2 may be coded differently as a treatment than as W,
-and differently from D1. \code{montest()} is told not to bin again.
+and differently from D1. \code{ivtest()} is told not to bin again.
 
 \strong{How the tests localize.} The Kwon-Roth conditions localize in the conditioning variables (D2, or
-(D2, Y)) through the margin cells, which are tested with the sample split and selection of cells or globally (see \code{montest}); with covariates in X
+(D2, Y)) through the margin cells, which are tested with the sample split and selection of cells or globally (see \code{ivtest}); with covariates in X
 the search additionally looks for violating subgroups in X within the cells (and can pool or select across them). The Mourifie-Wan conditions have no cells: the conditioning variables (D2, Y) and
 X enter as features of the forest, so the search itself localizes jointly in (D2, X) or (D2, Y, X).
 }
 \seealso{
-montest
+ivtest
 }

@@ -93,7 +93,7 @@ fct_datasim <- function(
 
   ## Group sizes follow a mild power-law (rather than a uniform draw) so
   ## that, with a moderate number of groups, a realistic mix of large and
-  ## singleton/near-singleton groups occurs -- giving montest's
+  ## singleton/near-singleton groups occurs -- giving ivtest's
   ## drop_singletons/drop_novar_Z options something real to do, rather than
   ## requiring an unrealistically large nFE1/nFE2 to ever see a singleton.
   ## `fe1_balanced`/`fe2_balanced = TRUE` overrides this with a uniform draw

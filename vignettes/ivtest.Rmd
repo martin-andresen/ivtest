@@ -1,8 +1,8 @@
 ---
-title: "montest"
+title: "ivtest"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{montest}
+  %\VignetteIndexEntry{ivtest}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -15,5 +15,5 @@ knitr::opts_chunk$set(
 ```
 
 ```{r setup}
-library(montest)
+library(ivtest)
 ```

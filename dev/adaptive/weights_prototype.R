@@ -5,11 +5,11 @@
 ## Needs: forest_test_core()/forest_test() run with defer_selection = TRUE and return_u = TRUE (the
 ## influence vectors `train_u` now live in R/functions.R together with cell_corr_from_u() and
 ## power_union(), which screen = "power" uses), and the hook below inserted into the legacy wrapper
-## (dev/adaptive/forest_test_adaptive.R) after the design grid is built. montest() step 7 then needs a
+## (dev/adaptive/forest_test_adaptive.R) after the design grid is built. ivtest() step 7 then needs a
 ## branch that sets minp = c(p.raw, p.wbonf, p.wbonf_hi, p.equal) from the p.wbonf columns.
 
 ## ---- hook inside the legacy wrapper ----
-  if (identical(getOption("montest.adaptive_method", "legacy"), "weights")) {
+  if (identical(getOption("ivtest.adaptive_method", "legacy"), "weights")) {
     ## Train-side power-optimal weighted Bonferroni over all candidate cells of all designs,
     ## per sample direction; sample is tested separately (no cross-half pooling).
     names_w <- character(nrow(design_grid))
@@ -34,7 +34,7 @@
 ## weights w' (sum 1) maximize P(some U_k >= qnorm(1 - (alpha/2) w'_k)); final weights are
 ## w = w'/2 (the budget is split equally across directions, so no cross-half leakage).
 adaptive_weights_fit <- function(fits, design_names, alpha = 0.05, sample_col = "sample",
-                                 phi = getOption("montest.phi", 1), phi_hi = getOption("montest.phi_hi", 4), maxcand = 8L) {
+                                 phi = getOption("ivtest.phi", 1), phi_hi = getOption("ivtest.phi_hi", 4), maxcand = 8L) {
   stat_cols <- c("cell_id", "train_row_id", "train", "relevant", "G", "N", "dof_rank", "df",
                  "coef", "stderr", "t", "tau_cutoff", "p.raw", ".uidx", "design_id", sample_col)
   cand <- data.table::rbindlist(lapply(seq_along(fits), function(d) {

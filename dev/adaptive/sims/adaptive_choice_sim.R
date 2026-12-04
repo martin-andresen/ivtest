@@ -25,7 +25,7 @@ dgp <- function(sc) {
 }
 
 fit <- function(dat, ...) tryCatch(
-  montest(y ~ x | d ~ z, data = dat, condition = "MW", progress = FALSE,
+  ivtest(y ~ x | d ~ z, data = dat, condition = "MW", progress = FALSE,
           Rparameters = list(num.threads = threads), ...),
   error = function(e) NULL)
 

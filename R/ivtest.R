@@ -1,6 +1,6 @@
-#' Monotonicity and LATE assumptions tests using sample splitting and machine learning
+#' Tests of instrument validity (monotonicity and LATE assumptions) using sample splitting and machine learning
 #'
-#' \code{montest()} searches for violations of monotonicity and LATE assumptions in
+#' \code{ivtest()} searches for violations of monotonicity and LATE assumptions in
 #' data-adaptive subsets of the sample and across various margins using parametric and semiparametric methods. It combines sample splitting,
 #' cross-fitting, and generalized random forest (or CART-based subset search) to identify
 #' regions of the covariate space or margins of the instrument or treatment where test
@@ -242,7 +242,7 @@
 #'   \code{$binning}. Binning a treatment or instrument changes what the assumptions refer to (they are then stated for
 #'   the binned variable). Conditions that need a binary treatment (\code{"AHS"}) or restrict a multivalued one still
 #'   check the variable before binning, so cutting a three-valued D to two values does not make \code{"AHS"} run:
-#'   binarize D outside \code{montest()} for that. With \code{block}, D and Y may not need binning
+#'   binarize D outside \code{ivtest()} for that. With \code{block}, D and Y may not need binning
 #'   (\code{"none"} or a count at least as large as the number of distinct values).
 #' @param Dcut.slack Optional, for \code{condition = "KR"} only: makes the KR test robust to coarsening of the treatment.
 #'   Binning D into the bins of \code{Dcut} adds to the tested assumptions that the instrument moves no unit within a
@@ -325,7 +325,7 @@
 #'   rows, so quantile cut points can differ slightly from those of a one-instrument call that drops rows. The result
 #'   gains \code{$instruments} (instruments, \code{control} and the binning of each) and, for the global
 #'   \code{"simple"} test, \code{$joint}.
-#' @param .z_by_block Internal; set by \code{montest()} when it stacks several instruments. Do not use.
+#' @param .z_by_block Internal; set by \code{ivtest()} when it stacks several instruments. Do not use.
 #' @param gridtypeY,gridtypeD,gridtypeZ,Ysubsets,Dsubsets,Zsubsets Deprecated; use \code{Ycut}, \code{Dcut},
 #'   \code{Zcut}. \code{Dsubsets = K} with \code{gridtypeD = g} is \code{Dcut = "g:K"}. Passing one of them gives a
 #'   warning (once per session), and passing it together with the new argument is an error.
@@ -366,7 +366,7 @@
 #'   estimates are computed globally within each margin cell, using the same centering / re-centering as the local
 #'   test-side moment. These are stored in \code{$results} (with \code{train = FALSE}) and feed \code{$minp};
 #'   \code{$global}, \code{$grid}, \code{$Xmeans}, \code{$shares} are \code{NULL}. Nuisances use out-of-bag predictions
-#'   (or \code{inner.folds}); \code{crossfit} has no effect, and \code{montestplot()} is unavailable.
+#'   (or \code{inner.folds}); \code{crossfit} has no effect, and \code{ivtestplot()} is unavailable.
 #'   }
 #' @param kr_sums Internal, used by \code{\link{seqtest}} for \code{"FSDY"}/\code{"FSSY"}. A data frame with columns
 #'   \code{label}, \code{w_hi} and \code{w_lo}; only for \code{condition = "KR"} with a binary treatment and no \code{block}.
@@ -385,7 +385,7 @@
 #'   because the random number stream differs.
 #' @param memcheck Logical, default \code{TRUE}. Before crossing the margin index with the data, the number of rows
 #'   and the memory of the crossed data are estimated (rows times columns times 8 bytes, times 3 for working copies).
-#'   If the estimate exceeds 80\% of the free physical memory, \code{montest()} stops with an error suggesting
+#'   If the estimate exceeds 80\% of the free physical memory, \code{ivtest()} stops with an error suggesting
 #'   \code{stack = FALSE} or fewer margins. Set \code{memcheck = FALSE} to skip the check. The check is silently
 #'   skipped if free memory cannot be determined.
 #' @param block Optional name of a column in \code{data} indexing independent testing problems that have been stacked
@@ -406,7 +406,7 @@
 #'   \code{stack = TRUE} there is one bar per step (titled like the entries of \code{$time}): the nuisance fits and the
 #'   causal forests, each running over margin cells and sample halves (the Z step only with a multivalued instrument).
 #'   With \code{stack = FALSE} a single bar runs over the margin blocks, covering all steps of each block.
-#' @param screen Screening rule for deciding what determines a "promising" leaf or cell to carry forward to testing. May be "minimum","negative","nonpositive","stepdown","fg_relevant","none","power". Defaults to \code{"power"} (\code{"stepdown"} with \code{testtype = "CART"} or \code{stack = FALSE}, where \code{"power"} is not available), described below. \code{"stepdown"} is the Holm stepdown screen on the training t-statistics. \code{"power"} (forest search with \code{stack = TRUE} only) keeps, within each group of cells that differ only in the margins in \code{select}, the top-j cells by training t-statistic that maximize the predicted probability that at least one is rejected by a Holm test on the held-out half. The held-out statistics are predicted from the training t-statistics with variance inflated by \code{1 + phi} (\code{options(montest.power_phi = 1)}, \code{0} is a pure plug-in) and the training-side correlation between the cells; no prior is used. The rule only affects which cells are carried forward, not the validity of the held-out test. The final Holm runs over all selected cells of all groups; the rule assumes every group selects as many cells as the one being screened, i.e. the Holm level alpha/(G*j) with G the number of groups, an approximation.
+#' @param screen Screening rule for deciding what determines a "promising" leaf or cell to carry forward to testing. May be "minimum","negative","nonpositive","stepdown","fg_relevant","none","power". Defaults to \code{"power"} (\code{"stepdown"} with \code{testtype = "CART"} or \code{stack = FALSE}, where \code{"power"} is not available), described below. \code{"stepdown"} is the Holm stepdown screen on the training t-statistics. \code{"power"} (forest search with \code{stack = TRUE} only) keeps, within each group of cells that differ only in the margins in \code{select}, the top-j cells by training t-statistic that maximize the predicted probability that at least one is rejected by a Holm test on the held-out half. The held-out statistics are predicted from the training t-statistics with variance inflated by \code{1 + phi} (\code{options(ivtest.power_phi = 1)}, \code{0} is a pure plug-in) and the training-side correlation between the cells; no prior is used. The rule only affects which cells are carried forward, not the validity of the held-out test. The final Holm runs over all selected cells of all groups; the rule assumes every group selects as many cells as the one being screened, i.e. the Holm level alpha/(G*j) with G the number of groups, an approximation.
 #' @param cp,maxrankcp,alpha,prune Tuning parameters for the CART-based search
 #'   routine. See Details.
 #' @param Zparameters,Yparameters,Qparameters,Cparameters,Sparameters,Rparameters Named lists of
@@ -426,7 +426,7 @@
 #' @param joint specifies that all Kwon-Roth conditions should be included in the test, not only those for which the subset A contains only one outcome value. Defaults to TRUE.
 #'
 #' @details
-#' The rough steps of the montest algorithm is as follows
+#' The rough steps of the ivtest algorithm is as follows
 #'
 #' \enumerate{
 #'   \item Data is restricted to complete cases of the variables used, and the sample is split into two halves (optionally respecting clusters).
@@ -445,18 +445,18 @@
 #'   depending on the option \code{pool} and \code{select}, p-values are adjusted for multiple testing.
 #' }
 #'
-#' \code{montest} supports weights, clustering, and fixed effects and allow for multivalued treatments and instruments
+#' \code{ivtest} supports weights, clustering, and fixed effects and allow for multivalued treatments and instruments
 #' by binarizing instruments and treatments into quantile or equisized bins or treating them continuously. The command also tests for
 #' one-sided monotonicity (within margins of the treatment and instrument) and if found, warns the user
 #' and skips testing any trivially satisfied conditions.
 #'
-#' Consider a multivalued instrument with K values, a multivalued treatment with J values, a multivalued outcome with L values. \code{montest} can test the following families of conditions:
+#' Consider a multivalued instrument with K values, a multivalued treatment with J values, a multivalued outcome with L values. \code{ivtest} can test the following families of conditions:
 #' \enumerate{
 #'  \item \code{condition="simple"} tests the sharp condition of a nonnegative first stage everywhere, which tests monotonicity,
 #'   but not exclusion in addition to instrument exogeneity. There are a total of (J-1)(K-1) such conditions.
 #'  \item \code{condition="KR"} tests the sharp Kwon-Roth (2026) / Sun (2023) conditions for instrument validity,
 #'  which require exclusion and monotonicity in addition to instrument exogeneity. There are in total (K-1)(L + (2^L-2) + (J-2)(2^L-1))
-#'   such conditions (the lowest value of the treatment contributes the L singleton sets, the highest value the 2^L-2 proper subsets of the outcome support, and each interior value all 2^L-1 subsets, the full set giving the first-stage condition at that threshold; Kwon and Roth show that the interior values are needed for sharpness). If option joint=FALSE, montest tests only the (K-1)JK cellwise conditions with only one outcome value in the set A.
+#'   such conditions (the lowest value of the treatment contributes the L singleton sets, the highest value the 2^L-2 proper subsets of the outcome support, and each interior value all 2^L-1 subsets, the full set giving the first-stage condition at that threshold; Kwon and Roth show that the interior values are needed for sharpness). If option joint=FALSE, ivtest tests only the (K-1)JK cellwise conditions with only one outcome value in the set A.
 #'   With a binary treatment and instrument, these conditions collapse to the conditions from Balke and Pearl (1997). Outcome variable Y must be specified.
 #'   \item \code{condition="AHS"} tests the non-sharp condition from Andresen-Huber-Sloczynski of a nonnegative
 #'   first stage conditional on Y, which require monotonicity and exclusion in addition to instrument exogeneity.
@@ -511,7 +511,7 @@
 #' \describe{
 #'   \item{\code{results}}{A Matrix of train and test results by sample and margin cell.}
 #'   \item{\code{margins}}{A Matrix of margins of condition, zmargin, dval, yval, equation that characterizes the cells used for testing.}
-#'   \item{\code{version}}{The montest code that produced the result, see \code{\link{montest_version}}.}
+#'   \item{\code{version}}{The ivtest code that produced the result, see \code{\link{ivtest_version}}.}
 #'   \item{\code{binning}}{For each binned variable (\code{Z}, \code{D}, and \code{Y} for \code{"KR"}), a list with the
 #'     spec used and the intervals that the codes 0, 1, ... stand for: those of the cut points, or, for a count that
 #'     recoded the variable, the observed range of each bin (with several outcomes, a list with one entry per outcome).}
@@ -548,7 +548,7 @@
 #'     \code{"message"}, \code{"output"} for printed text, or \code{"error"}) and \code{text}, one row per condition
 #'     or chunk of output, in order; no rows if nothing was emitted. Warnings and messages are also signalled as
 #'     usual. If the call fails there is no return value, and the same data.frame, ending with the error, is
-#'     attached to the error condition: \code{tryCatch(montest(...), error = function(e) e$log)}.}
+#'     attached to the error condition: \code{tryCatch(ivtest(...), error = function(e) e$log)}.}
 #' }
 #'
 
@@ -560,22 +560,22 @@
 #' data=fct_datasim(setup="A",dgp=2,n=3000)
 #'
 #' # Simple monotonicity-style test
-#' out <- montest(
+#' out <- ivtest(
 #'   Y~Xvar1+Xvar2+Xvar3|D~Z,
 #'   data = data,
 #'   condition = "simple")
 #'
 #' # Test multiple conditions, pooling evidence
-#' out2 <- montest(
+#' out2 <- ivtest(
 #'   Y~Xvar1+Xvar2+Xvar3|D~Z,
 #'   data = data,
 #'   condition = c("simple","KR","MW"))
 #' }
 #'
-#' @seealso \code{\link{montestplot}}, \code{\link{seqtest}}
+#' @seealso \code{\link{ivtestplot}}, \code{\link{seqtest}}
 #' @export
 
-montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS=NULL,condition=NULL,inner.folds=NULL,crossfit=NULL,
+ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS=NULL,condition=NULL,inner.folds=NULL,crossfit=NULL,
                  stabilize.scores="hajek",aipw.clip="auto",drop_singletons=TRUE,drop_novar_Z=TRUE,weight=NULL,cluster=NULL,seed=10101,minsize=50L,miness=10,
                  gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,joint=TRUE,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=TRUE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
@@ -803,16 +803,16 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   has_FE <- !is.null(FE_expr)
   ## Fixed effects with forest nuisances are blocked for now: the forests can miss nonlinear effects of the covariates
   ## within the fixed effects, and the test then over-rejects. The code for the combination is kept; the undocumented
-  ## option `montest.allow_fe_nonparametric` runs it (tests and development).
-  if (has_FE && !isTRUE(parametric) && !isTRUE(getOption("montest.allow_fe_nonparametric"))) {
+  ## option `ivtest.allow_fe_nonparametric` runs it (tests and development).
+  if (has_FE && !isTRUE(parametric) && !isTRUE(ivt_getOption("ivtest.allow_fe_nonparametric"))) {
     stop("Fixed effects are not supported with `parametric = FALSE` for now, since the test can over-reject badly. ",
          "Use `parametric = TRUE`.", call. = FALSE)
   }
   ## With fixed effects, `doubly.robust = TRUE` and `target = "all"` also need a forest model of the instrument's
   ## conditional variance with the fixed effects, so only the singly-robust "overlap" score is allowed. The code is
-  ## kept; the undocumented option `montest.allow_fe_variance_forest` runs the others (tests and development).
+  ## kept; the undocumented option `ivtest.allow_fe_variance_forest` runs the others (tests and development).
   if (has_FE && isTRUE(parametric) && (isTRUE(doubly.robust) || identical(target, "all")) &&
-      !isTRUE(getOption("montest.allow_fe_variance_forest"))) {
+      !isTRUE(ivt_getOption("ivtest.allow_fe_variance_forest"))) {
     stop("With fixed effects, only `doubly.robust = FALSE` with `target = \"overlap\"` is supported for now ",
          "(the defaults under `parametric = TRUE`): the alternatives need a forest model of the instrument's ",
          "variance, which is not reliable with fixed effects.", call. = FALSE)
@@ -954,7 +954,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
             overlap.rho[1L] >= 0, overlap.rho[1L] <= overlap.rho[2L], overlap.rho[2L] < 1,
             is.numeric(overlap.sep), length(overlap.sep) == 1L, overlap.sep > 0.5, overlap.sep <= 1)
   ovl <- new.env(parent = emptyenv()); ovl$sep <- NULL; ovl$rho <- list()
-  old_pv_opt <- options(montest.pvalue = pvalue)
+  old_pv_opt <- options(ivtest.pvalue = pvalue)
   on.exit(options(old_pv_opt), add = TRUE)
   if (priority && testtype != "forest") {
     warning("`priority` only applies with testtype = \"forest\"; ignoring.", call. = FALSE)
@@ -1116,7 +1116,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   else if (is.null(select)==FALSE) select=match.arg(select,pool_vocab,several.ok=TRUE)
   ## Pooling/selecting across the sample halves is blocked: naively combining the two directions
   ## invalidates the sample splitting. Internal switch kept for possible reintroduction.
-  if (!isTRUE(getOption("montest.allow_sample_pool")) && any(c(pool, select) %in% "sample")) {
+  if (!isTRUE(ivt_getOption("ivtest.allow_sample_pool")) && any(c(pool, select) %in% "sample")) {
     stop("`sample` cannot be in `pool` or `select`: pooling or selecting across the sample halves invalidates the sample splitting. ",
          "Leave it out; the two sample directions are tested separately.", call. = FALSE)
   }
@@ -1190,7 +1190,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## sample halves, to the variance in a row's sort key, so the key depends on the row's own outcome. Blocked like the
   ## other variance forests with fixed effects (same option); the default priority.var = "model" fits none.
   if (priority && has_FE && isTRUE(parametric) && identical(priority.var, "scores") &&
-      !isTRUE(getOption("montest.allow_fe_variance_forest"))) {
+      !isTRUE(ivt_getOption("ivtest.allow_fe_variance_forest"))) {
     stop("`priority.var = \"scores\"` is not supported with fixed effects for now: the score-variance forest is not ",
          "reliable with them. Use `priority.var = \"model\"` (the default).", call. = FALSE)
   }
@@ -2971,10 +2971,10 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
   ## A block that ends up with no usable cells signals this condition. With
   ## stack = TRUE it is an ordinary error (as before); with stack = FALSE the
-  ## block is skipped with a warning and montest() only stops if no block survives.
+  ## block is skipped with a warning and ivtest() only stops if no block survives.
   stop_empty_block <- function(..., call. = FALSE) {
     stop(structure(
-      class = c("montest_empty_block", "error", "condition"),
+      class = c("ivtest_empty_block", "error", "condition"),
       list(message = paste0(...), call = NULL)
     ))
   }
@@ -3670,7 +3670,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       aipw.clip = aipw.clip,
       aipw.clip.v = aipw.clip.v,
       hajek = identical(stab_mode, "hajek"),
-      hajek_pool = isTRUE(parametric) && !isFALSE(getOption("montest.hajek_pool")),
+      hajek_pool = isTRUE(parametric) && !isFALSE(ivt_getOption("ivtest.hajek_pool")),
       shrink = need_pvar,
       verbose = FALSE,
 
@@ -3707,7 +3707,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
       aipw.clip = aipw.clip,
       aipw.clip.v = aipw.clip.v,
       hajek = identical(stab_mode, "hajek"),
-      hajek_pool = isTRUE(parametric) && !isFALSE(getOption("montest.hajek_pool")),
+      hajek_pool = isTRUE(parametric) && !isFALSE(ivt_getOption("ivtest.hajek_pool")),
       shrink = need_pvar,
       verbose = FALSE,
 
@@ -3881,7 +3881,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## corrections gets redone locally, matching whichever one is actually in
   ## use for these rows -- reuses `z_use_lin_any` (see `need_v_hat` above),
   ## since the continuous/binary representation choice is a single
-  ## montest()-call-level constant, never a per-row one (see
+  ## ivtest()-call-level constant, never a per-row one (see
   ## `stabilize.scores`'s docs).
   v_arg <- if (resid_cols_exist) "scores_v" else NULL
   tau_arg <- if (resid_cols_exist) "pred" else NULL
@@ -4144,7 +4144,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
       blk <- tryCatch(
         run_block(data_b, mi_b, defer_selection = defer),
-        montest_empty_block = function(e) {
+        ivtest_empty_block = function(e) {
           warning("Skipping margin block (",
                   paste(block_cols, vapply(block_cols, function(cc) as.character(mi_b[[cc]][1L]), ""), sep = "=", collapse = ", "),
                   "): ", conditionMessage(e), call. = FALSE)
@@ -4244,7 +4244,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   ## columns of the forest features (`clean_names`; forest_test() has already stripped
   ## the `__xf_raw_`/`__xf_res_` prefixes). These carry the internal alias of a
   ## covariate whose name the package reserves (see alias_collisions()): map them back,
-  ## so consumers like montestplot() show the caller's names. Guard against a restored
+  ## so consumers like ivtestplot() show the caller's names. Guard against a restored
   ## name colliding with the pool/select vocabulary or with another covariate's name,
   ## either of which would make name-based lookups ambiguous; such columns keep their
   ## internal name.
@@ -4276,7 +4276,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
   ################ 7: Multiple hypothesis testing and output #####################
     if (anyNA(res$results[train==FALSE,p.raw])) {
-      warning("montest: ", sum(is.na(res$results[train==FALSE,p.raw])), " test-side hypothesis/hypotheses have a missing p-value (",
+      warning("ivtest: ", sum(is.na(res$results[train==FALSE,p.raw])), " test-side hypothesis/hypotheses have a missing p-value (",
               "e.g. a group with no usable observations); adjusted p-values treat them as 1 and minp.raw may be NA.", call. = FALSE)
     }
     if (nrow(res$results[train==FALSE])==1) {
@@ -4321,14 +4321,14 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
   time=time[,1:3]
   time=rbind(time,"Total"=colSums(time))
 
-  ## `options`: the *resolved* value of every montest() argument (after all
+  ## `options`: the *resolved* value of every ivtest() argument (after all
   ## match.arg()/default-resolution logic above has run), keyed by pulling
   ## each formal's current binding out of this call frame -- so it stays in
   ## sync automatically as arguments are added/changed, without hand-
   ## maintaining a list. `data` is excluded: by this point it is the fully
   ## expanded/mutated internal working table, not the caller's original
   ## data, and would needlessly bloat the returned object.
-  options <- mget(setdiff(names(formals(montest)), "data"), envir = environment())
+  options <- mget(setdiff(names(formals(ivtest)), "data"), envir = environment())
   if (length(alias_map)) {
     ## Report the caller's own names, not the internal aliases.
     for (nm in c("fml", "fml.Z", "fml.Q", "fml.varZ", "fml.C", "fml.varS")) options[nm] <- list(args_orig[[nm]])
@@ -4353,7 +4353,7 @@ montest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.var
 
   out <- c(res, list(
     call = mc,
-    version = montest_version(),
+    version = ivtest_version(),
     options = options,
     time = time,
     obs = obs,

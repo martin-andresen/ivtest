@@ -197,7 +197,7 @@ score_var_binary <- function(e, m, tau, a, b) {
 ## weights the two arms), a margin cell whose Q takes exactly two values, and finite Q.hat, Z.hat and
 ## pred. Qualification is decided per margin cell, so a cell is never split between this and the
 ## forest. Columns are created (NA) if missing. Returns the row indices that were filled; the others
-## are left for the caller (montest() fits the score-variance forest on them).
+## are left for the caller (ivtest() fits the score-variance forest on them).
 priority_var_closed <- function(data, rows, margins, zhat, out_v, out_vo,
                                 qcol = "Q", qhat = "Q.hat", pred = "pred", pred_o = "pred_o",
                                 clip = 1e-3) {
@@ -612,10 +612,10 @@ CART_test <- function(
   ## rows -- instead of the through-origin score/weight. `sample_weight` is
   ## the plain (pre-`w_eff`/pre-v-scaling) sampling weight -- NOT the same
   ## column as `weight` above, which by the time it reaches CART_test() is
-  ## already weight*v (see montest.R's w_eff). Centering is never applied
+  ## already weight*v (see ivtest.R's w_eff). Centering is never applied
   ## to the search/screening phase (the training-sample crv1_mean() calls
   ## above), only to the final evaluation in the opposite/held-out sample.
-  ## See montest.R's need_ols_v for which rows set `center=TRUE`.
+  ## See ivtest.R's need_ols_v for which rows set `center=TRUE`.
   center_col <- if (is.null(center)) NULL else as.character(center)
   resid_treat_col <- if (is.null(resid_treat)) NULL else as.character(resid_treat)
   resid_outcome_col <- if (is.null(resid_outcome)) NULL else as.character(resid_outcome)
@@ -1208,7 +1208,7 @@ CART_test <- function(
         }
       }
 
-      ## Deferred selection (montest(stack = FALSE)): test every locally screened candidate
+      ## Deferred selection (ivtest(stack = FALSE)): test every locally screened candidate
       ## leaf; the choice among fit groups is made after all blocks are appended
       ## (finalize_deferred_selection_cart()).
       if (isTRUE(defer_selection)) {
@@ -2674,7 +2674,7 @@ drop_fe_singletons <- function(data, fe_expr, placeholder_y) {
 ## information for identifying gamma: in the classical FWL estimator its
 ## residualized Z is exactly 0, contributing nothing to either the
 ## numerator or denominator of the coefficient (or its variance) -- see
-## montest()'s `drop_novar_Z` docs. In the semiparametric pipeline these
+## ivtest()'s `drop_novar_Z` docs. In the semiparametric pipeline these
 ## rows are additionally the primary source of "conditional variance v(X)
 ## for continuous-Z rows" clip warnings (make_scores_vec()'s idx_linear
 ## branch): a variance model fit by pooling across FE cells inevitably
@@ -2896,7 +2896,7 @@ estimate_conditional_mean <- function(DT,
 
   if (isTRUE(parametric)) {
 
-    ## montest documents that X may contain the same variable(s) as FE
+    ## ivtest documents that X may contain the same variable(s) as FE
     ## (heterogeneity search on an FE dimension, e.g. an "ordered" FE offered
     ## to fml.C/fml.Q) -- make_X_residualized_from_FE() handles this for the
     ## parametric = FALSE / forest path (raw search features), but a linear fit has
@@ -3126,8 +3126,8 @@ estimate_conditional_mean <- function(DT,
 
 ## data.table gives a table a fixed number of spare column slots (option datatable.alloccol, 1024). A function that
 ## adds a column to a table with none left works on a new table, and its caller never sees the column. The nuisance
-## steps add model-matrix and residualized covariate columns to montest()'s table from inside other functions, so
-## montest() reserves slots according to the width of the covariate formulas. Returns the number of columns the
+## steps add model-matrix and residualized covariate columns to ivtest()'s table from inside other functions, so
+## ivtest() reserves slots according to the width of the covariate formulas. Returns the number of columns the
 ## right-hand sides in the list `x_exprs` expand to.
 count_model_columns <- function(data, x_exprs, env = parent.frame()) {
   x_exprs <- unique(Filter(function(x) !is.null(x) && !identical(x, quote(1)), x_exprs))
@@ -3352,7 +3352,7 @@ make_X_residualized_from_FE <- function(DT,
   if (length(drop_raw)) DT[, (drop_raw) := NULL]
 
   ## `clean_names` is aligned 1-1 with x_names, for the rename-back in
-  ## montest().
+  ## ivtest().
   list(
     x_names = x_names,
     raw_names = raw_names,
@@ -3558,16 +3558,16 @@ row_variance <- function(v, wt) {
 ##   score_i = t_i + (W_i-e_i)/v_i * [Y_i - m_i - t_i*(W_i-e_i)]
 ## `doubly.robust = FALSE` sets t_i := 0, which algebraically collapses this
 ## to the FWL/partialling-out score (W_i-e_i)(Y_i-m_i)/v_i. `target` no
-## longer changes this formula at all -- see `montest()`'s `w_eff`
+## longer changes this formula at all -- see `ivtest()`'s `w_eff`
 ## construction, which instead reweights by the returned `v` when
 ## `target == "overlap"`.
 ##
 ## v_i's source: continuous-Z rows always require a supplied `Z.var.hat`
 ## (a fitted per-row v(X_i), or the raw empirical (Z_i-Z.hat_i)^2 --
-## montest() decides which). Binary-Z rows normally use the closed-form
+## ivtest() decides which). Binary-Z rows normally use the closed-form
 ## v_i = e_i*(1-e_i), with e_i validated/clipped to [0,1] (needed for
 ## e_i*(1-e_i) to be a valid, nonnegative variance at all). BUT if a
-## (non-NA) `Z.var.hat` is supplied for binary rows too -- montest() does
+## (non-NA) `Z.var.hat` is supplied for binary rows too -- ivtest() does
 ## this whenever doubly.robust=FALSE & target=="overlap", supplying the raw
 ## (Z_i-Z.hat_i)^2 -- that value is used instead, and e_i is left UNCLIPPED
 ## in the (W_i-e_i) numerator: e_i is only ever used additively there, so
@@ -3890,7 +3890,7 @@ fit_models <- function(DT,
   if (do_scores && any(z_is_linear_all[i], na.rm = TRUE) && is.null(wvarhat_all)) {
     stop(
       "Continuous-Z (linear) rows are present but `", w_var_hat,
-      "` was not found in `DT`. `montest()` should have populated it ",
+      "` was not found in `DT`. `ivtest()` should have populated it ",
       "before calling `fit_models()`.",
       call. = FALSE
     )
@@ -4576,7 +4576,7 @@ x_rank <- function(data, idx = NULL, x_vars = NULL, has_FE = FALSE) {
 
   ## MW rows never go through the parametric Q.hat/x_expr machinery this
   ## rank is meant to charge for (MW's score comes straight from Z.hat, see
-  ## montest.R) -- exclude them so a cell that happens to include MW rows
+  ## ivtest.R) -- exclude them so a cell that happens to include MW rows
   ## isn't charged a penalty for a fit that was never done on their account.
   if ("condition" %in% names(dsub)) {
     dsub <- dsub[dsub$condition != "MW", ]
@@ -4649,9 +4649,9 @@ df_charge <- function(cost, rows) round(sum(cost[rows]), 8)
 p_from_t <- function(t, df = NULL) {
   ## Default: Student t with the test's own degrees of freedom `df` (the cluster/rank-based df the
   ## standard error uses). Rows with a missing, non-positive or infinite df, or the option
-  ## `montest.pvalue = "normal"` (set by montest(pvalue = "normal")), use the standard normal.
+  ## `ivtest.pvalue = "normal"` (set by ivtest(pvalue = "normal")), use the standard normal.
   p <- stats::pnorm(t)
-  if (!identical(getOption("montest.pvalue", "t"), "normal") && !is.null(df)) {
+  if (!identical(ivt_getOption("ivtest.pvalue", "t"), "normal") && !is.null(df)) {
     ok <- is.finite(df) & df > 0 & is.finite(t)
     if (any(ok)) p[ok] <- stats::pt(t[ok], df = df[ok])
   }
@@ -4821,7 +4821,7 @@ crv1_mean <- function(score,
     ## within whatever group it's summed over -- true in population when the
     ## nuisance V is fit on, but not guaranteed to hold empirically within
     ## an adaptively-selected subgroup nested inside that fitting group (see
-    ## montest.R's need_ols_v comments). Demeaning V (and, for the residual
+    ## ivtest.R's need_ols_v comments). Demeaning V (and, for the residual
     ## used in the sandwich, U too) by THIS call's own weighted mean before
     ## forming the through-origin ratio recovers exactly the with-intercept
     ## coefficient and its cluster-robust SE -- i.e. re-fits the regression
@@ -5165,14 +5165,14 @@ power_union <- function(a, Sigma, alpha_j) {
 ## The held-out statistics are predicted as N(-t, (1 + phi) R) (plug-in with prediction
 ## variance, no prior; R = training-side correlation of the estimators, from `u`, the
 ## cluster-level influence vectors indexed by `train_row_id`; identity if unavailable).
-## The set is found by greedy forward search (options(montest.power_search = "prefix") restricts
+## The set is found by greedy forward search (options(ivtest.power_search = "prefix") restricts
 ## it to nested sets of the t-ranked cells). The model only affects which cells are carried
 ## forward, never the validity of the test.
 ## The final Holm runs over all selected rows of all groups (including the other sample
 ## direction when sample is not pooled): assuming every group selects as many cells as this one,
 ## the family has n_groups * j members and the level is alpha / (n_groups * j).
 select_groups_screen <- function(dt_grp, t_col = "sel_t", alpha = 0.05, screen = "stepdown",
-                                 u = NULL, phi = getOption("montest.power_phi", 1), n_groups = 1L) {
+                                 u = NULL, phi = ivt_getOption("ivtest.power_phi", 1), n_groups = 1L) {
   tt <- dt_grp[[t_col]]
   ok <- is.finite(tt)
   if (!any(ok)) return(dt_grp[0])
@@ -5199,7 +5199,7 @@ select_groups_screen <- function(dt_grp, t_col = "sel_t", alpha = 0.05, screen =
     pw_set <- function(S) {
       power_union(a[S], (1 + phi) * R[S, S, drop = FALSE], alpha / (n_groups * length(S)))
     }
-    if (identical(getOption("montest.power_search", "greedy"), "prefix")) {
+    if (identical(ivt_getOption("ivtest.power_search", "greedy"), "prefix")) {
       ## nested sets of the t-ranked cells
       pw <- vapply(seq_along(a), function(j) pw_set(seq_len(j)), numeric(1))
       S <- seq_len(which(pw >= max(pw) - 1e-9)[1L])
@@ -5478,7 +5478,7 @@ finalize_deferred_selection_cart <- function(res, margins, select, alpha, screen
   res
 }
 
-## montest(stack = FALSE): `res` holds the appended output of every block, each run with
+## ivtest(stack = FALSE): `res` holds the appended output of every block, each run with
 ## defer_selection = TRUE (all training cells kept, all test rows computed, `train_cells`
 ## returned with globally unique cell_id/train_row_id and the global margin columns).
 ## Applies the training-side selection jointly over all blocks, exactly as the stacked
@@ -5779,7 +5779,7 @@ forest_test <- function(
   sortov  <- if (is.null(sort_pred_o)) predov else as.numeric(data[[as.character(sort_pred_o)]])
   scorev  <- as.numeric(data[[scores_col]])
   ## Held-out-stage scores. Differ from `scorev` only when the score depends on
-  ## a data-driven object learned within a sample half (montest's multivalued
+  ## a data-driven object learned within a sample half (ivtest's multivalued
   ## MW sets): the search above uses each half's own scores, the final test on
   ## the held-out half uses scores built from the OTHER half's fit.
   scorev_test <- scorev
@@ -5942,7 +5942,7 @@ forest_test <- function(
       ## EVERY candidate cutoff k along the sorted `pred` grid, computed
       ## purely from running sums of 5 basic per-row products -- q1..q5
       ## below -- never a per-row division. Mirrors crv1_mean(center=TRUE)
-      ## exactly (see montest.R's need_ols_v comments for why this,
+      ## exactly (see ivtest.R's need_ols_v comments for why this,
       ## rather than the through-origin ratio, is the right target): a
       ## through-origin ratio using externally normalized weights only
       ## reproduces classical FWL/OLS for the group it was normalized at,
@@ -6360,7 +6360,7 @@ forest_test <- function(
 
 
   selected_train <- train_all
-  ## defer_selection (montest(stack = FALSE)): keep every training cell; the screen is
+  ## defer_selection (ivtest(stack = FALSE)): keep every training cell; the screen is
   ## applied across all appended blocks afterwards (see finalize_deferred_selection()).
   has_selection <- !isTRUE(defer_selection) &&
     ((length(select_margins) > 0L) || select_sample)
@@ -6470,7 +6470,7 @@ forest_test <- function(
   ## crv1_mean(..., center=TRUE) -- a fresh with-intercept fit local to
   ## exactly this group's own rows -- whenever centering is requested and
   ## every row of this group is eligible for it. See CART_test() for the
-  ## same logic and montest.R's need_ols_v for eligibility. Otherwise, when
+  ## same logic and ivtest.R's need_ols_v for eligibility. Otherwise, when
   ## `recenter_propensity` is on, falls back to crv1_mean(...,
   ## recenter_propensity="hajek") -- the narrower AIPW/FWL-preserving fix (see
   ## crv1_mean()'s own docs) -- rather than the fully uncentered moment.
@@ -7568,7 +7568,7 @@ bin_vec <- function(x, spec, w = NULL, label = "x") {
          })
 }
 
-## montest()'s binning step: adds column `newvar` to a copy of `data`. "none" is refused for a
+## ivtest()'s binning step: adds column `newvar` to a copy of `data`. "none" is refused for a
 ## variable with more than `max_none` distinct values (every value would become a margin cell).
 bin_col <- function(data, var, spec, wvar, newvar, arg, max_none = 100L) {
   if (spec$type == "none") {
@@ -7586,7 +7586,7 @@ bin_col <- function(data, var, spec, wvar, newvar, arg, max_none = 100L) {
 
 #####coarsening slack for KR (Dcut.slack) #######
 ## Reference partition of the treatment for the coarsening-robust KR test: the common refinement of the
-## coarse bins `coarse` (the codes montest() tests with) and the bins of `x` (raw D) under `spec`. Both
+## coarse bins `coarse` (the codes ivtest() tests with) and the bins of `x` (raw D) under `spec`. Both
 ## partitions are intervals in x, so ordering the (coarse, fine) pairs lexicographically orders the
 ## refinement in x; the reference codes are 0, 1, ... in that order. Returns the code per element (NA where
 ## x or coarse is NA) and, per reference code, the observed range of x.
@@ -7636,7 +7636,7 @@ dslack_S <- function(ref, dval, lut) {
   as.numeric(s)
 }
 
-## What montest() reports in `$binning` for one variable: the spec as text and the intervals the codes stand for,
+## What ivtest() reports in `$binning` for one variable: the spec as text and the intervals the codes stand for,
 ## for cuts those of the cut points and for a count, given the values `x` and their codes `b`, the observed range of
 ## each bin (NULL when the count left the values as they are).
 bin_info <- function(spec, x = NULL, b = NULL) {
@@ -7656,7 +7656,7 @@ bin_info <- function(spec, x = NULL, b = NULL) {
 }
 
 #####drop margin cells with no usable Q variation #######
-## Shared by montest()'s pre-nuisance-fit check (on raw Q) and its
+## Shared by ivtest()'s pre-nuisance-fit check (on raw Q) and its
 ## post-nuisance-fit check (on residual Q - Q.hat): given a logical column
 ## flagging bad rows, drops every row belonging to a margin cell (or sample
 ## part, if there are no margins) where the flag is ever TRUE, and mirrors
@@ -7750,7 +7750,7 @@ cct_pvalue <- function(p, w = NULL,eps=1e-15) {
 ## Inside data.table's `[`, a bare symbol is looked up among the columns first, so a user column
 ## that happens to be called e.g. `y`, `weight`, `cluster` or `pred_buf` would silently replace
 ## the variable of that name used by the package's code (or be overwritten by an internal column).
-## montest() therefore renames any user column whose name is in `.mt_reserved` (R/reserved.R,
+## ivtest() therefore renames any user column whose name is in `.mt_reserved` (R/reserved.R,
 ## regenerated by data-raw/reserved_names.R) to a dot-prefixed alias before doing anything else,
 ## rewrites the formulas and column-name arguments accordingly, and maps the names back in
 ## everything it returns.
@@ -7758,7 +7758,7 @@ cct_pvalue <- function(p, w = NULL,eps=1e-15) {
 ## Named character vector original -> alias for the columns of `data_names` that collide.
 alias_collisions <- function(data_names, reserved = .mt_reserved) {
   hit <- intersect(data_names, reserved)
-  ## Names ending in .hat keep their dedicated 'reserved for internal use' error in montest().
+  ## Names ending in .hat keep their dedicated 'reserved for internal use' error in ivtest().
   hit <- hit[!grepl("[.]hat$", hit)]
   if (!length(hit)) return(character())
   alias <- paste0(".mt_", hit)
@@ -7783,7 +7783,7 @@ rename_symbols <- function(e, map) {
 }
 
 ## A formula keeps the environment it was written in, which would be saved along with a returned object, data and
-## all. For montest()'s `options`: every formula, also one inside a list, as its text.
+## all. For ivtest()'s `options`: every formula, also one inside a list, as its text.
 formulas_as_text <- function(x) {
   if (inherits(x, "formula")) return(deparse1(x))
   if (is.list(x) && !is.object(x)) x[] <- lapply(x, formulas_as_text)
@@ -7865,7 +7865,7 @@ check_cross_memory <- function(data, mi, mc_keys__, stack) {
 
 
 ## ---------------------------------------------------------------------------
-## Overlap diagnostics (see montest(overlap.check=)).
+## Overlap diagnostics (see ivtest(overlap.check=)).
 ##
 ## `overlap_separation()`: for a BINARY instrument, finds the numeric variable
 ## (among `vars`) whose best single-threshold rule classifies Z with the highest
@@ -8025,7 +8025,7 @@ check_redundant_instruments <- function(codes, Z, max_levels = 100L, min_cell = 
   invisible(NULL)
 }
 
-## montest()'s `linearZ = NULL`: Z on its linear scale if the nuisances are parametric, only "simple"/"AHS" are tested,
+## ivtest()'s `linearZ = NULL`: Z on its linear scale if the nuisances are parametric, only "simple"/"AHS" are tested,
 ## the caller asked for neither a binning of Z (`bins_given`) nor its margins (`pool`/`select`), and Z would be binned,
 ## i.e. it is numeric with more distinct values than the default four bins. With several instruments `linearZ` applies to
 ## all of them, so each must be numeric and either two-valued (the same in both representations) or one that would be
@@ -8043,7 +8043,7 @@ default_linearZ <- function(data, Z, condition, parametric, pool, select, bins_g
 
 ## Stacks one copy of `data` per instrument (block = instrument name). In block j the column `Zstack__`
 ## holds instrument j, binned with its own spec and coded 0..k-1 (with `linear`: on its own scale, a
-## two-valued one coded 0/1), and `Zc1__`... hold the other instruments (raw) when `control`. The numbers of levels may differ: montest() builds `zmargin` per block.
+## two-valued one coded 0/1), and `Zc1__`... hold the other instruments (raw) when `control`. The numbers of levels may differ: ivtest() builds `zmargin` per block.
 stack_instruments <- function(data, Z, control, specs, weight, cluster, linear = FALSE) {
   k <- length(Z)
   wv <- if (is.null(weight)) NA_character_ else weight
@@ -8071,7 +8071,7 @@ stack_instruments <- function(data, Z, control, specs, weight, cluster, linear =
   ctrl <- if (control && k > 1L) paste0("Zc", seq_len(k - 1L), "__") else character()
   taken <- intersect(c("unit__", "Zstack__", ctrl, "inst__"), names(data))
   if (length(taken)) {
-    stop("With several instruments montest() creates the column(s) ", paste0("`", taken, "`", collapse = ", "),
+    stop("With several instruments ivtest() creates the column(s) ", paste0("`", taken, "`", collapse = ", "),
          " itself and would overwrite yours. Please rename them in `data`.", call. = FALSE)
   }
   ## `unit__` identifies a unit across the blocks (also the cluster when none is given).
@@ -8088,4 +8088,13 @@ stack_instruments <- function(data, Z, control, specs, weight, cluster, linear =
   })
   list(data = data.table::rbindlist(parts, use.names = TRUE), cluster = cluster, ctrl = ctrl,
        binning = if (!linear) stats::setNames(binfo, Z))
+}
+
+## getOption() for the package's options: `x` is an "ivtest." name; the former "montest." name is read when the
+## new one is not set. Kept here, not in zz_aliases.R, so that scripts that
+## source the package files rather than load the package have it.
+ivt_getOption <- function(x, default = NULL) {
+  v <- getOption(x)
+  if (is.null(v)) v <- getOption(sub("^ivtest[.]", "montest.", x))
+  if (is.null(v)) default else v
 }

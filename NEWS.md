@@ -1,4 +1,6 @@
-# montest (development version)
+# ivtest (development version)
+
+* Renamed: the package is now called `ivtest` (formerly `montest`), since it tests instrument validity more broadly than monotonicity. `montest()`, `montestplot()`, `montest_seeds()` and `montest_version()` are now `ivtest()`, `ivtestplot()`, `ivtest_seeds()` and `ivtest_version()`; the old names remain as aliases. Options are now named `ivtest.*`; a `montest.*` option is still read when the `ivtest.*` one is not set. The seed wrappers return class `"ivtest_seeds"` (saved `"montest_seeds"` objects still print), and the element `montest_call` of `seqtest()` and `bintest()` results is now `ivtest_call`. Results do not change.
 
 * Added: `bintest()`, a test of whether the instrument moves a multivalued treatment within the bins of `Dcut` (null: monotonicity in a finer reference treatment, `Dref`, and no unit moved within a bin). It is the KR test with the bin as the treatment and the position within the bin as the outcome, which is sharp for this null. A rejection means a KR rejection with these bins may be due to the binning; a non-rejection does not rule that out.
 

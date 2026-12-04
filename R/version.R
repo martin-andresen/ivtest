@@ -1,6 +1,6 @@
-## The version stamp stored in the output of montest(), seqtest() and the seed wrappers.
+## The version stamp stored in the output of ivtest(), seqtest() and the seed wrappers.
 ## Keep this file free of `:=` and of `[` with two index slots: data-raw/reserved_names.R scans every function of
-## the package, and new hits would change which user columns montest() aliases.
+## the package, and new hits would change which user columns ivtest() aliases.
 
 ## `stamp` is filled when the package is loaded, so that installing another version or committing during a session
 ## does not change what is reported for the code in memory. `code_md5` is added at first use.
@@ -10,10 +10,10 @@
   .mt_version_state$stamp <- mtv_read(getNamespaceInfo(pkgname, "path"))
 }
 
-#' Which version of montest is running
+#' Which version of ivtest is running
 #'
-#' Identifies the code of the loaded package. \code{\link{montest}}, \code{\link{seqtest}},
-#' \code{\link{montest_seeds}} and \code{\link{seqtest_seeds}} store it in their output as \code{$version}.
+#' Identifies the code of the loaded package. \code{\link{ivtest}}, \code{\link{seqtest}},
+#' \code{\link{ivtest_seeds}} and \code{\link{seqtest_seeds}} store it in their output as \code{$version}.
 #'
 #' The commit is known if the package was installed from a git repository by a tool that records it, such as
 #' \code{remotes::install_github()}, or if it was loaded from a git clone with \code{devtools::load_all()}. It is
@@ -30,9 +30,9 @@
 #'     the same code.}
 #'
 #' @examples
-#' montest_version()
+#' ivtest_version()
 #' @export
-montest_version <- function() {
+ivtest_version <- function() {
   if (is.null(.mt_version_state$code_md5)) .mt_version_state$code_md5 <- mtv_code_md5()
   c(.mt_version_state$stamp, list(code_md5 = .mt_version_state$code_md5))
 }

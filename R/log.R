@@ -1,9 +1,9 @@
-## Recording of everything a montest() call emits: warnings, messages, errors and printed output.
+## Recording of everything a ivtest() call emits: warnings, messages, errors and printed output.
 
 ## `entering` is TRUE between capture_log() re-issuing a call and that call starting.
 .mt_log_state <- new.env(parent = emptyenv())
 
-## Evaluates `cl` (a montest() call) in `env` and returns its value with the element `log`: a data.frame
+## Evaluates `cl` (a ivtest() call) in `env` and returns its value with the element `log`: a data.frame
 ## with one row per warning, message or chunk of printed output, in the order they were emitted. Nothing is
 ## muffled: everything still reaches the console and the caller's own handlers. If the call fails, the
 ## same data.frame, ending with the error, is attached to the error condition as `log`.

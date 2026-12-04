@@ -1,6 +1,8 @@
-# montest
+# ivtest
 
-Tools for detecting violations of monotonicity and LATE assumptions using machine learning.
+Tools for detecting violations of instrument validity (monotonicity, exclusion and other LATE assumptions) using machine learning.
+
+The package was formerly called `montest`. The old function names (`montest()`, `montestplot()`, `montest_seeds()`, `montest_version()`) remain available as aliases, so older scripts only need `library(montest)` replaced by `library(ivtest)`.
 
 ## Installation
 
@@ -8,21 +10,21 @@ You can install the development version from GitHub:
 
 ```r
 install.packages("devtools")
-devtools::install_github("martin-andresen/montest")
+devtools::install_github("martin-andresen/ivtest")
 ```
 
-**Version 1.0.0.** The version number does not identify the exact code; the GitHub commit ID does. Find it in `montest_version()$sha`, in `$version$sha` of the results of `montest()`, `seqtest()` and the `*_seeds()` functions, or in the `RemoteSha` field of `packageDescription("montest")`. The commit ID is recorded when installing from GitHub as above, not when installing from a local folder. Look up a commit at `https://github.com/martin-andresen/montest/commit/<ID>`.
+**Version 1.0.0.** The version number does not identify the exact code; the GitHub commit ID does. Find it in `ivtest_version()$sha`, in `$version$sha` of the results of `ivtest()`, `seqtest()` and the `*_seeds()` functions, or in the `RemoteSha` field of `packageDescription("ivtest")`. The commit ID is recorded when installing from GitHub as above, not when installing from a local folder. Look up a commit at `https://github.com/martin-andresen/ivtest/commit/<ID>`.
 
 ## Overview
 
-`montest` searches for violations of monotonicity and LATE assumptions in subsets of the data and for various margins of the instrument, treatment (and outcome) using sample splitting and machine learning methods (e.g. generalized random forests and CART).
+`ivtest` searches for violations of monotonicity and LATE assumptions in subsets of the data and for various margins of the instrument, treatment (and outcome) using sample splitting and machine learning methods (e.g. generalized random forests and CART).
 
-`montestplot` provides visualization tools for the detected violations.
+`ivtestplot` provides visualization tools for the detected violations.
 
 ## Example
 
 ```r
-library(montest)
+library(ivtest)
 data <- fct_datasim(setup = "A", n = 3000, J = 1, K = 1)
 
 # fml is a fixest-style formula: Y ~ X | FE | D ~ Z
@@ -31,13 +33,13 @@ data <- fct_datasim(setup = "A", n = 3000, J = 1, K = 1)
 fml <- Y ~ Xvar1 + Xvar2 + Xvar3 | D ~ Z
 
 # Simple monotonicity test
-out <- montest(
+out <- ivtest(
    fml = fml,
    data = data,
    condition = "simple")
 
 # Test multiple conditions, pooling evidence
-out2 <- montest(
+out2 <- ivtest(
    fml = fml,
    data = data,
    condition = c("simple", "KR", "MW"))
@@ -45,8 +47,8 @@ out2 <- montest(
 
 ## Main functions
 
-- `montest()` — detects violations of monotonicity / LATE assumptions
-- `montestplot()` — visualizes results (under active development, not yet finished)
+- `ivtest()` — detects violations of monotonicity / LATE assumptions
+- `ivtestplot()` — visualizes results (under active development, not yet finished)
 
 ## Methodology
 

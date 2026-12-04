@@ -1,6 +1,6 @@
 #' Test whether the instrument moves the treatment within its bins
 #'
-#' Binning a multivalued treatment for \code{montest(condition = "KR")} adds to the tested assumptions that the
+#' Binning a multivalued treatment for \code{ivtest(condition = "KR")} adds to the tested assumptions that the
 #' instrument moves no unit within a bin (such a move changes Y without changing the binned treatment, which violates
 #' exclusion for it). \code{bintest()} tests this directly: the null hypothesis is monotonicity in the finer reference
 #' treatment together with no unit moved within a bin of \code{Dcut}, i.e. that the instrument either leaves a unit's
@@ -11,30 +11,30 @@
 #' for the higher instrument value z'. These are the Kwon-Roth/Sun KR conditions with the bin of D as the treatment
 #' and the position of D within its bin as the outcome ("the outcome depends on the instrument only through the
 #' treatment" is "no unit moves within a bin"), so \code{bintest()} builds these two variables and runs
-#' \code{montest(condition = "KR")} on them, with all of its options (covariates, fixed effects, several instruments,
+#' \code{ivtest(condition = "KR")} on them, with all of its options (covariates, fixed effects, several instruments,
 #' localization). The test is sharp for this null.
 #'
 #' A rejection shows that the instrument moves the treatment within bins (or that monotonicity fails in the
 #' reference treatment), so a rejection of \code{"KR"} with these bins may be due to the binning: use
-#' \code{montest()}'s \code{Dcut.slack} or finer bins. A non-rejection does not show that nobody moves within a bin:
+#' \code{ivtest()}'s \code{Dcut.slack} or finer bins. A non-rejection does not show that nobody moves within a bin:
 #' some such moves are observationally equivalent to none (when they are offset by units entering and leaving the bin).
 #' The test does not use the outcome. There are about \eqn{2^{n_b}} sets per bin with \eqn{n_b} reference values in it.
 #'
-#' @param fml Formula as in \code{\link{montest}}, \code{Y ~ X | D ~ Z} (or \code{~ X | D ~ Z}); an outcome on the
+#' @param fml Formula as in \code{\link{ivtest}}, \code{Y ~ X | D ~ Z} (or \code{~ X | D ~ Z}); an outcome on the
 #'   left is ignored. One treatment.
 #' @param data Data frame.
-#' @param Dcut The bins of the treatment whose use is checked, as in \code{montest()} (default \code{"equisized:4"}).
-#' @param Dref The finer reference treatment, as \code{Dcut.slack} in \code{montest()}: \code{"none"} (default) for
+#' @param Dcut The bins of the treatment whose use is checked, as in \code{ivtest()} (default \code{"equisized:4"}).
+#' @param Dref The finer reference treatment, as \code{Dcut.slack} in \code{ivtest()}: \code{"none"} (default) for
 #'   D as it is, a single whole number L for L bins of the type of \code{Dcut}, or any \code{Dcut}-type spec. The
 #'   reference is the common refinement of these bins and those of \code{Dcut}.
-#' @param ... Further arguments to \code{montest()}, except \code{condition}, \code{Ycut}, \code{Dcut.slack},
+#' @param ... Further arguments to \code{ivtest()}, except \code{condition}, \code{Ycut}, \code{Dcut.slack},
 #'   \code{block}, \code{kr_sums}, \code{joint} and the deprecated \code{Dsubsets}/\code{gridtypeD}.
 #'
-#' @return The \code{montest} object of the KR call, of class \code{"bintest"}, plus \code{within}, a table giving for
+#' @return The \code{ivtest} object of the KR call, of class \code{"bintest"}, plus \code{within}, a table giving for
 #'   each bin (\code{dval}) and position (\code{pos}, the values in the \code{yval} labels) the treatment values it
 #'   stands for, \code{binning$D} and \code{binning$Dref} (the bins and the reference intervals), and \code{call}.
 #'
-#' @seealso montest
+#' @seealso ivtest
 #' @export
 bintest <- function(fml, data, Dcut = NULL, Dref = "none", ...) {
   mc <- match.call()
@@ -81,7 +81,7 @@ bintest <- function(fml, data, Dcut = NULL, Dref = "none", ...) {
   pipe <- rebuild_pipe(c(p$rf_parts, list(as.name(Dbin))))
   f <- stats::as.formula(call("~", call("~", as.name(Dpos), pipe), p$iv[[3L]]), env = p$env)
 
-  fit <- do.call(montest, c(list(fml = f, data = data, condition = "KR", Dcut = "none", Ycut = "none"), dots))
+  fit <- do.call(ivtest, c(list(fml = f, data = data, condition = "KR", Dcut = "none", Ycut = "none"), dots))
 
   ## What each (bin, position) stands for.
   within <- data.table::data.table(dval = coarse, pos = pos, ref = ds$ref)[!is.na(ref)]
@@ -93,7 +93,7 @@ bintest <- function(fml, data, Dcut = NULL, Dref = "none", ...) {
   fit$binning$D <- bin_info(spec_D, data[[D]], coarse)
   fit$binning$Dref <- list(spec = bin_info(spec_ref)$spec, intervals = ds$intervals)
   fit$binning$Y <- NULL
-  names(fit)[names(fit) == "call"] <- "montest_call"
+  names(fit)[names(fit) == "call"] <- "ivtest_call"
   fit$call <- mc
   structure(fit, class = "bintest")
 }

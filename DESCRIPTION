@@ -1,16 +1,16 @@
-Package: montest
+Package: ivtest
 Type: Package
-Title: Testing Monotonicity and LATE Assumptions Using Machine Learning
+Title: Testing Instrument Validity and LATE Assumptions Using Machine Learning
 Version: 1.0.0
 Note: The version number does not identify the exact code; the GitHub
-    commit ID does. See montest_version()$sha, the $version element of
-    montest() results, or the RemoteSha field of the installed
+    commit ID does. See ivtest_version()$sha, the $version element of
+    ivtest() results, or the RemoteSha field of the installed
     DESCRIPTION.
 Authors@R: 
     person("Martin Eckhoff", "Andresen",
            email = "m.e.andresen@econ.uio.no",
            role = c("aut", "cre"))
-Description: Tools for detecting violations of monotonicity and LATE assumptions using sample splitting and machine learning methods.
+Description: Tools for detecting violations of instrument validity, including monotonicity, exclusion and other LATE assumptions, using sample splitting and machine learning methods.
 License: MIT
 Encoding: UTF-8
 LazyData: true

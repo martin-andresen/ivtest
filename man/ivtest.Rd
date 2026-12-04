@@ -84,7 +84,9 @@ ivtest(
   grfparameters = list(),
   Zlevel = NULL,
   FE.method = c("demean", "iterate"),
-  FE.rounds = 5L
+  FE.rounds = 5L,
+  file = NULL,
+  keep_fits = FALSE
 )
 }
 \arguments{
@@ -200,7 +202,9 @@ halves and inner folds, the nuisance and causal forests subsample clusters (so a
 row of the predicted row's own cluster), and inference in forest-based testing is cluster-robust.
 CART testing cannot be combined with cluster.}
 
-\item{seed}{Integer random seed, default 10101, set to NULL to disable setting seed}
+\item{seed}{Integer random seed, default 10101; \code{NULL} leaves the random number generator as it is. A vector of
+several distinct integers runs the call once for every seed and combines the minimum p-values into
+\code{p_agg = min(1, 2 * median(p))}, see \link{ivtest-seeds}.}
 
 \item{minsize}{Integer minimum effective sample size or minimum cluster count required
 for subset search and testing. Default 50.}
@@ -562,9 +566,14 @@ them, the number of rounds and the change in the fitted values in the last round
 relative to the standard deviation of the residual; part of it is the forest's own randomness).}
 
 \item{FE.rounds}{Number of rounds under \code{FE.method = "iterate"}, default 5.}
+
+\item{file}{Only with several seeds: optional path of an rds file in which the runs are saved after every seed, so
+that an interrupted call resumes, see \link{ivtest-seeds}.}
+
+\item{keep_fits}{Only with several seeds: logical, also keep the full output of every seed (default \code{FALSE}).}
 }
 \value{
-A named list:
+With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise a named list:
 
 \describe{
   \item{\code{results}}{A Matrix of train and test results by sample and margin cell.}

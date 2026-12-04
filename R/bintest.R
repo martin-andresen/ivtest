@@ -30,13 +30,17 @@
 #' @param ... Further arguments to \code{ivtest()}, except \code{condition}, \code{Ycut}, \code{Dcut.slack},
 #'   \code{block}, \code{kr_sums}, \code{joint} and the deprecated \code{Dsubsets}/\code{gridtypeD}.
 #'
-#' @return The \code{ivtest} object of the KR call, of class \code{"bintest"}, plus \code{within}, a table giving for
+#' @param file,keep_fits Only with several seeds (\code{seed}, passed on to \code{ivtest()}, with several values):
+#'   see \code{\link{ivtest}} and \link{ivtest-seeds}.
+#'
+#' @return With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise the
+#'   \code{ivtest} object of the KR call, of class \code{"bintest"}, plus \code{within}, a table giving for
 #'   each bin (\code{dval}) and position (\code{pos}, the values in the \code{yval} labels) the treatment values it
 #'   stands for, \code{binning$D} and \code{binning$Dref} (the bins and the reference intervals), and \code{call}.
 #'
 #' @seealso ivtest
 #' @export
-bintest <- function(fml, data, Dcut = NULL, Dref = "none", ...) {
+bintest <- function(fml, data, Dcut = NULL, Dref = "none", ..., file = NULL, keep_fits = FALSE) {
   mc <- match.call()
   dots <- list(...)
   bad <- intersect(c("condition", "Ycut", "Ysubsets", "gridtypeY", "Dcut.slack", "block", "kr_sums", "joint",
@@ -44,6 +48,12 @@ bintest <- function(fml, data, Dcut = NULL, Dref = "none", ...) {
   if (length(bad)) {
     stop("bintest() sets `", paste(bad, collapse = "`, `"), "` itself.", call. = FALSE)
   }
+  ## Several seeds: run this call once per seed and combine (see R/seeds.R).
+  if (length(dots[["seed"]]) > 1L) {
+    return(mts_dispatch("bintest", mc, environment(), names(formals(sys.function())), dots,
+                        dots[["seed"]], file, keep_fits))
+  }
+  mts_single_seed(file, keep_fits)
   data <- data.table::as.data.table(data.table::copy(data))
 
   p <- parse_iv_formula(fml)

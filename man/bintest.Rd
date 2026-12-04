@@ -4,7 +4,15 @@
 \alias{bintest}
 \title{Test whether the instrument moves the treatment within its bins}
 \usage{
-bintest(fml, data, Dcut = NULL, Dref = "none", ...)
+bintest(
+  fml,
+  data,
+  Dcut = NULL,
+  Dref = "none",
+  ...,
+  file = NULL,
+  keep_fits = FALSE
+)
 }
 \arguments{
 \item{fml}{Formula as in \code{\link{ivtest}}, \code{Y ~ X | D ~ Z} (or \code{~ X | D ~ Z}); an outcome on the
@@ -20,9 +28,13 @@ reference is the common refinement of these bins and those of \code{Dcut}.}
 
 \item{...}{Further arguments to \code{ivtest()}, except \code{condition}, \code{Ycut}, \code{Dcut.slack},
 \code{block}, \code{kr_sums}, \code{joint} and the deprecated \code{Dsubsets}/\code{gridtypeD}.}
+
+\item{file, keep_fits}{Only with several seeds (\code{seed}, passed on to \code{ivtest()}, with several values):
+see \code{\link{ivtest}} and \link{ivtest-seeds}.}
 }
 \value{
-The \code{ivtest} object of the KR call, of class \code{"bintest"}, plus \code{within}, a table giving for
+With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise the
+  \code{ivtest} object of the KR call, of class \code{"bintest"}, plus \code{within}, a table giving for
   each bin (\code{dval}) and position (\code{pos}, the values in the \code{yval} labels) the treatment values it
   stands for, \code{binning$D} and \code{binning$Dref} (the bins and the reference intervals), and \code{call}.
 }

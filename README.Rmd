@@ -2,7 +2,7 @@
 
 Tools for detecting violations of instrument validity (monotonicity, exclusion and other LATE assumptions) using machine learning.
 
-The package was formerly called `montest`. The old function names (`montest()`, `montestplot()`, `montest_seeds()`, `montest_version()`) remain available as aliases, so older scripts only need `library(montest)` replaced by `library(ivtest)`.
+The package was formerly called `montest`. The old function names `montest()`, `montestplot()` and `montest_version()` remain available as aliases (`montest_seeds()` is replaced by `ivtest(..., seed = 1:51)`), so older scripts only need `library(montest)` replaced by `library(ivtest)`.
 
 ## Installation
 
@@ -13,7 +13,7 @@ install.packages("devtools")
 devtools::install_github("martin-andresen/ivtest")
 ```
 
-**Version 1.0.0.** The version number does not identify the exact code; the GitHub commit ID does. Find it in `ivtest_version()$sha`, in `$version$sha` of the results of `ivtest()`, `seqtest()` and the `*_seeds()` functions, or in the `RemoteSha` field of `packageDescription("ivtest")`. The commit ID is recorded when installing from GitHub as above, not when installing from a local folder. Look up a commit at `https://github.com/martin-andresen/ivtest/commit/<ID>`.
+**Version 1.0.0.** The version number does not identify the exact code; the GitHub commit ID does. Find it in `ivtest_version()$sha`, in `$version$sha` of the results of `ivtest()`, `seqtest()` and `bintest()`, also with several seeds, or in the `RemoteSha` field of `packageDescription("ivtest")`. The commit ID is recorded when installing from GitHub as above, not when installing from a local folder. Look up a commit at `https://github.com/martin-andresen/ivtest/commit/<ID>`.
 
 ## Overview
 

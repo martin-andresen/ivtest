@@ -4,9 +4,9 @@
 #' Former names of ivtest functions
 #'
 #' The package was called \pkg{montest} until December 2026. The old function names remain available as aliases:
-#' \code{montest()} is \code{\link{ivtest}()}, \code{montestplot()} is \code{\link{ivtestplot}()},
-#' \code{montest_seeds()} is \code{\link{ivtest_seeds}()} and \code{montest_version()} is
-#' \code{\link{ivtest_version}()}. Options named \code{montest.*} are read when the corresponding
+#' \code{montest()} is \code{\link{ivtest}()}, \code{montestplot()} is \code{\link{ivtestplot}()} and
+#' \code{montest_version()} is \code{\link{ivtest_version}()}. \code{montest_seeds()} has been removed: pass several
+#' seeds to \code{ivtest()}, see \link{ivtest-seeds}. Options named \code{montest.*} are read when the corresponding
 #' \code{ivtest.*} option is not set, and objects of the old class \code{"montest_seeds"} still print.
 #'
 #' @param ... Arguments passed to the new function.
@@ -21,10 +21,6 @@ montest <- ivtest
 #' @rdname montest-aliases
 #' @export
 montestplot <- ivtestplot
-
-#' @rdname montest-aliases
-#' @export
-montest_seeds <- ivtest_seeds
 
 #' @rdname montest-aliases
 #' @export

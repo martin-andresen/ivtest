@@ -160,7 +160,12 @@
 #'   halves and inner folds, the nuisance and causal forests subsample clusters (so an out-of-bag prediction uses no
 #'   row of the predicted row's own cluster), and inference in forest-based testing is cluster-robust.
 #'   CART testing cannot be combined with cluster.
-#' @param seed Integer random seed, default 10101, set to NULL to disable setting seed
+#' @param seed Integer random seed, default 10101; \code{NULL} leaves the random number generator as it is. A vector of
+#'   several distinct integers runs the call once for every seed and combines the minimum p-values into
+#'   \code{p_agg = min(1, 2 * median(p))}, see \link{ivtest-seeds}.
+#' @param file Only with several seeds: optional path of an rds file in which the runs are saved after every seed, so
+#'   that an interrupted call resumes, see \link{ivtest-seeds}.
+#' @param keep_fits Only with several seeds: logical, also keep the full output of every seed (default \code{FALSE}).
 #' @param miness Positive number, default 10. For the local (forest/CART) tests with a binary instrument: the
 #'   minimum effective sample size of the inverse probability weights (\eqn{1/e} for \eqn{Z=1}, \eqn{1/(1-e)} for
 #'   \eqn{Z=0}) in each instrument arm of every candidate subgroup, \eqn{(\sum w)^2 / \sum_c (\sum_{i\in c} w_i)^2} with
@@ -506,7 +511,7 @@
 #'
 #'
 #' @return
-#' A named list:
+#' With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise a named list:
 #'
 #' \describe{
 #'   \item{\code{results}}{A Matrix of train and test results by sample and margin cell.}
@@ -583,8 +588,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),grfparameters=list(),
-                 Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L
+                 Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L,file=NULL,keep_fits=FALSE
 ){
+
+  ## Several seeds: run this call once per seed and combine (see R/seeds.R).
+  if (length(seed) > 1L) {
+    return(mts_dispatch("ivtest", match.call(), environment(), names(formals(sys.function())), list(),
+                        seed, file, keep_fits))
+  }
+  mts_single_seed(file, keep_fits)
 
   ## Run the call once more under capture_log(), which records its output in the `log` element.
   if (!isTRUE(.mt_log_state$entering)) return(capture_log(sys.call(), parent.frame()))

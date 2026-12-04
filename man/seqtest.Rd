@@ -12,7 +12,9 @@ seqtest(
   D2cut = NULL,
   D2Tcut = NULL,
   Ycut = NULL,
-  ...
+  ...,
+  file = NULL,
+  keep_fits = FALSE
 )
 }
 \arguments{
@@ -37,9 +39,13 @@ codes D1 as 0 | above 0 and \code{D2cut = c(0, 1)} codes D2 as 0 | 1 | 2 or more
 \item{...}{Further arguments passed unchanged to \code{\link{ivtest}} (e.g. \code{stack = FALSE} to run
 the margins sequentially, or \code{Zcut}). The deprecated \code{Dsubsets}/\code{gridtypeD} and
 \code{Ysubsets}/\code{gridtypeY} are mapped to \code{D1cut} and \code{Ycut} with a warning; \code{Dcut} is not accepted.}
+
+\item{file, keep_fits}{Only with several seeds (\code{seed}, passed on to \code{ivtest()}, with several values):
+see \code{\link{ivtest}} and \link{ivtest-seeds}.}
 }
 \value{
-An object of class \code{"seqtest"}. With one condition, the full \code{ivtest} output for
+With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise an
+  object of class \code{"seqtest"}. With one condition, the full \code{ivtest} output for
   that condition plus \code{condition} and \code{call}. With several conditions, one full
   \code{ivtest} object per condition (named by condition, each with its own
   \code{minp}), plus a top-level \code{minp} (a single named vector) in which the test-sample

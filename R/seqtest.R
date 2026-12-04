@@ -96,7 +96,11 @@
 #'   the margins sequentially, or \code{Zcut}). The deprecated \code{Dsubsets}/\code{gridtypeD} and
 #'   \code{Ysubsets}/\code{gridtypeY} are mapped to \code{D1cut} and \code{Ycut} with a warning; \code{Dcut} is not accepted.
 #'
-#' @return An object of class \code{"seqtest"}. With one condition, the full \code{ivtest} output for
+#' @param file,keep_fits Only with several seeds (\code{seed}, passed on to \code{ivtest()}, with several values):
+#'   see \code{\link{ivtest}} and \link{ivtest-seeds}.
+#'
+#' @return With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise an
+#'   object of class \code{"seqtest"}. With one condition, the full \code{ivtest} output for
 #'   that condition plus \code{condition} and \code{call}. With several conditions, one full
 #'   \code{ivtest} object per condition (named by condition, each with its own
 #'   \code{minp}), plus a top-level \code{minp} (a single named vector) in which the test-sample
@@ -106,7 +110,8 @@
 #'
 #' @seealso ivtest
 #' @export
-seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2Tcut = NULL, Ycut = NULL, ...) {
+seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2Tcut = NULL, Ycut = NULL, ...,
+                    file = NULL, keep_fits = FALSE) {
   mc <- match.call()
   dots <- list(...)
   if (any(c("condition", "fml", "linearD") %in% names(dots))) {
@@ -118,6 +123,12 @@ seqtest <- function(fml, data, condition = NULL, D1cut = NULL, D2cut = NULL, D2T
   if ("Dcut" %in% names(dots)) {
     stop("seqtest() has no `Dcut`: use `D1cut` for D1 and `D2cut`/`D2Tcut` for D2.", call. = FALSE)
   }
+  ## Several seeds: run this call once per seed and combine (see R/seeds.R).
+  if (length(dots[["seed"]]) > 1L) {
+    return(mts_dispatch("seqtest", mc, environment(), names(formals(sys.function())), dots,
+                        dots[["seed"]], file, keep_fits))
+  }
+  mts_single_seed(file, keep_fits)
   ## Binning specs. The deprecated Dsubsets/gridtypeD and Ysubsets/gridtypeY are read from `...` (and
   ## removed from it): D1 and Y are binned here, never by ivtest(). Zcut/Zsubsets pass through to ivtest().
   spec_D1 <- resolve_bin_spec(D1cut, dots[["Dsubsets"]], if (is.null(dots[["gridtypeD"]])) "equisized" else dots[["gridtypeD"]],

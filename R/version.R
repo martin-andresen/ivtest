@@ -12,8 +12,8 @@
 
 #' Which version of ivtest is running
 #'
-#' Identifies the code of the loaded package. \code{\link{ivtest}}, \code{\link{seqtest}},
-#' \code{\link{ivtest_seeds}} and \code{\link{seqtest_seeds}} store it in their output as \code{$version}.
+#' Identifies the code of the loaded package. \code{\link{ivtest}}, \code{\link{seqtest}} and
+#' their multi-seed output (\link{ivtest-seeds}) store it as \code{$version}.
 #'
 #' The commit is known if the package was installed from a git repository by a tool that records it, such as
 #' \code{remotes::install_github()}, or if it was loaded from a git clone with \code{devtools::load_all()}. It is

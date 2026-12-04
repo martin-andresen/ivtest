@@ -1,12 +1,13 @@
-## ivtest() and seqtest() over many seeds, combined into one p-value per correction method.
+## ivtest(), seqtest() and bintest() over several seeds, combined into one p-value per correction method.
 ## Keep this file free of `:=` and of `[` with two index slots: data-raw/reserved_names.R scans every function of
 ## the package, and new hits would change which user columns ivtest() aliases.
 
-#' Run ivtest() over many seeds and combine the p-values
+#' Running ivtest(), seqtest() or bintest() over several seeds
 #'
-#' The results of \code{\link{ivtest}} depend on \code{seed} through the sample split and the forests.
-#' \code{ivtest_seeds()} runs the same call once for every seed in a set fixed in advance, and combines the
-#' overall minimum p-values (\code{$minp}) with a rule that is also fixed in advance.
+#' The results of \code{\link{ivtest}} depend on \code{seed} through the sample split and the forests. Given a
+#' vector of several seeds, \code{ivtest()}, \code{\link{seqtest}} and \code{\link{bintest}} run the same call
+#' once for every seed and combine the overall minimum p-values (\code{$minp}) with a rule fixed in advance. With a
+#' single seed (the default, 10101) they return their usual output.
 #'
 #' \strong{Combined p-value.} For each correction method, \code{p_agg = min(1, 2 * median(p))}, where \code{p}
 #' holds that method's \code{minp} for all seeds. This is valid under arbitrary dependence between the seeds, for
@@ -20,31 +21,32 @@
 #' \code{alpha}; it describes the variation between seeds and is not a test. Cells are not matched across seeds,
 #' because each seed selects its own subgroups, so nothing is combined cell by cell.
 #'
-#' \strong{Seeds.} Choose the set of seeds before seeing any result; adding or removing seeds afterwards voids the
-#' guarantee. A \code{seed} inside one of the \code{*parameters} lists holds that forest's randomness fixed across
-#' runs. The state of the caller's random number generator is restored on exit.
+#' \strong{seqtest().} \code{p_agg} combines \code{seqtest()}'s top-level \code{$minp}, which corrects all
+#' cells of all requested conditions as one family; \code{p_agg["p.holm"]} is the headline.
+#' \code{p_agg_condition} combines the minimum p-values of each condition by itself. Each of those is valid for a
+#' condition chosen in advance, and none is corrected for the other conditions: do not report the smallest one.
+#'
+#' \strong{Seeds.} Choose the set of seeds before seeing any result, for example \code{seed = 1:51}; adding or
+#' removing seeds afterwards voids the guarantee. The seeds must be distinct integers. A \code{seed} inside one of
+#' the \code{*parameters} lists holds that forest's randomness fixed across runs. The state of the caller's random
+#' number generator is restored on exit. Every argument other than \code{fml} and \code{data} must be named.
 #'
 #' \strong{Storage and resume.} With \code{file}, the runs are saved to that rds file after every seed, starting
 #' with the first successful one. Calling again with the same arguments skips the successful seeds, retries the
-#' failed ones and returns the full object. The call stops, without touching the file, if the formula or the
-#' arguments in \code{...} (apart from \code{progress} and \code{memcheck}), the data (all columns, in row order),
+#' failed ones and returns the full object. The call stops, without touching the file, if the function, the formula
+#' or the other arguments (apart from \code{progress} and \code{memcheck}), the data (all columns, in row order),
 #' the seeds, the code of the ivtest package, the version of R, grf, fixest, data.table, rpart or mvtnorm, the
 #' random number generator or a \code{ivtest.*} option differ from those that created the file. Variables or
 #' functions that a formula takes from its environment are not checked, nor is the linear algebra library. Only one
 #' process may write to a file at a time.
 #'
+#' \strong{Fits.} With \code{keep_fits = TRUE}, the full output of every seed is kept in \code{$fits}, e.g. for
+#' \code{ivtestplot(r$fits[["1"]])}. So that the data are not saved along with it, the environments of its formulas
+#' are replaced by the global environment and the calls stored in it are replaced or removed. With \code{file}, the
+#' whole file is rewritten after every seed.
+#'
 #' \strong{Computation.} The seeds are run one at a time. The forest predictions use all cores whatever
 #' \code{num.threads} is set to.
-#'
-#' @inheritParams ivtest
-#' @param ... Further arguments to \code{\link{ivtest}}, passed unchanged. All must be named in full, and
-#'   \code{seed} may not be among them.
-#' @param seeds Integer vector of at least two distinct seeds. Default \code{1:51}, which does not include
-#'   \code{ivtest()}'s default seed.
-#' @param file Optional path of an rds file in which to save the runs, see "Storage and resume".
-#' @param keep_fits Logical: also keep the full output of every seed (default \code{FALSE}). So that the data are
-#'   not saved along with it, the environments of its formulas are replaced by the global environment and the calls
-#'   stored in it are replaced or removed. With \code{file}, the whole file is rewritten after every seed.
 #'
 #' @return An object of class \code{"ivtest_seeds"}: a list with
 #'   \item{p_agg}{Combined p-value of every method.}
@@ -53,10 +55,17 @@
 #'     \code{N}, \code{G}, the number of warnings, the time in seconds and the error message.}
 #'   \item{results}{The test-sample rows of \code{$results} of every successful seed, with a column \code{seed}.}
 #'   \item{log}{Warnings and errors of all runs: \code{seed}, \code{type}, \code{text}.}
-#'   \item{fits}{With \code{keep_fits}, the \code{ivtest()} output by seed, otherwise \code{NULL}.}
-#'   \item{seeds, alpha, n_failed, call}{The seeds, the level, the number of failed seeds and the call.}
+#'   \item{fits}{With \code{keep_fits}, the output of every seed, named by seed, otherwise \code{NULL}.}
+#'   \item{fun, seeds, alpha, n_failed, call}{The function that was run, the seeds, the level, the number of failed
+#'     seeds and the call.}
 #'   \item{version}{The ivtest code in the session that returned the object, see \code{\link{ivtest_version}}.
 #'     Runs resumed from \code{file} were made with the same functions, but possibly at another commit.}
+#'   For \code{seqtest()}, \code{$results} and \code{$log} also have a column \code{seqtest_condition}
+#'   (\code{condition} is the underlying \code{ivtest()} condition; it is \code{NA} in \code{$log} for what cannot
+#'   be attributed to one condition), \code{n_tests} counts the tests of all conditions, and \code{N} and \code{G}
+#'   are \code{NA} if they differ between conditions. In addition:
+#'   \item{p_agg_condition}{Matrix of combined p-values, conditions by correction methods.}
+#'   \item{summary_condition}{The minimum p-values of every successful seed and condition.}
 #'
 #' @references Rüger, B. (1978). Das maximale Signifikanzniveau des Tests: "Lehne H0 ab, wenn k unter n gegebenen
 #'   Tests zur Ablehnung führen". \emph{Metrika} 25, 171-178.
@@ -68,71 +77,55 @@
 #'   heterogeneous treatment effects in randomized experiments, with an application to immunization in India.
 #'   \emph{Econometrica} 93(4), 1121-1164.
 #'
-#' @seealso ivtest, seqtest_seeds
+#' @seealso ivtest, seqtest, bintest
 #' @examples
 #' \dontrun{
-#' r <- ivtest_seeds(Y ~ X | D ~ Z, data = df, condition = "KR", file = "KR_seeds.rds")
+#' r <- ivtest(Y ~ X | D ~ Z, data = df, condition = "KR", seed = 1:51, file = "KR_seeds.rds")
 #' r$p_agg["p.holm"]
+#' s <- seqtest(Y ~ X | D1 + D2 ~ Z, data = df, condition = c("KRD", "FSD"), seed = 1:51)
+#' s$p_agg_condition
 #' }
-#' @export
-ivtest_seeds <- function(fml, data, ..., seeds = 1:51, file = NULL, keep_fits = FALSE) {
-  call <- mts_clean_call(match.call(), quote(ivtest_seeds))
-  ## Called with `...` so that ivtest() sees exactly the arguments the user supplied (it uses missing()).
-  mts_run("ivtest", function(s) ivtest(fml, data, ..., seed = s), fml, data, list(...),
-          allowed = names(formals(ivtest)), seeds = seeds, file = file, keep_fits = keep_fits, call = call)
-}
+#' @name ivtest-seeds
+NULL
 
-#' Run seqtest() over many seeds and combine the p-values
-#'
-#' \code{seqtest_seeds()} is to \code{\link{seqtest}} what \code{\link{ivtest_seeds}} is to
-#' \code{\link{ivtest}}: it runs the same call once for every seed in a set fixed in advance and combines the
-#' minimum p-values. The combination rule, the choice of seeds, failed seeds, saving and resuming, and computation
-#' are as described in \code{\link{ivtest_seeds}}; a file is resumed only by the function that created it.
-#'
-#' \strong{Which p-values.} \code{p_agg} combines \code{seqtest()}'s top-level \code{$minp}, which corrects all
-#' cells of all requested conditions as one family; \code{p_agg["p.holm"]} is the headline.
-#' \code{p_agg_condition} combines the minimum p-values of each condition by itself. Each of those is valid for a
-#' condition chosen in advance, and none is corrected for the other conditions: do not report the smallest one.
-#'
-#' @inheritParams seqtest
-#' @inheritParams ivtest_seeds
-#' @inherit ivtest_seeds references
-#' @param ... Further arguments to \code{\link{seqtest}} (such as \code{condition}) or, through it, to
-#'   \code{\link{ivtest}}, passed unchanged. All must be named in full, and \code{seed} may not be among them.
-#'
-#' @return An object of class \code{"ivtest_seeds"} with the elements described in \code{\link{ivtest_seeds}},
-#'   where \code{$results} and \code{$log} have a column \code{seqtest_condition} (\code{condition} is the
-#'   underlying \code{ivtest()} condition; it is \code{NA} in \code{$log} for what cannot be attributed to one
-#'   condition), \code{n_tests} counts the tests of all conditions, and \code{N} and \code{G} are \code{NA} if
-#'   they differ between conditions. In addition:
-#'   \item{p_agg_condition}{Matrix of combined p-values, conditions by correction methods.}
-#'   \item{summary_condition}{The minimum p-values of every successful seed and condition.}
-#'
-#' @seealso seqtest, ivtest_seeds
-#' @examples
-#' \dontrun{
-#' r <- seqtest_seeds(Y ~ X | D1 + D2 ~ Z, data = df, condition = c("KRD", "FSD"), file = "seq_seeds.rds")
-#' r$p_agg["p.holm"]
-#' r$p_agg_condition
-#' }
-#' @export
-seqtest_seeds <- function(fml, data, ..., seeds = 1:51, file = NULL, keep_fits = FALSE) {
-  call <- mts_clean_call(match.call(), quote(seqtest_seeds))
-  mts_run("seqtest", function(s) seqtest(fml, data, ..., seed = s), fml, data, list(...),
-          allowed = c(names(formals(seqtest)), names(formals(ivtest))), seeds = seeds, file = file,
-          keep_fits = keep_fits, call = call)
-}
-
-## The work of both wrappers. `fun` is "ivtest" or "seqtest" and `run_seed` runs it for one seed.
-mts_run <- function(fun, run_seed, fml, data, dots, allowed, seeds, file, keep_fits, call) {
-  wrapper <- paste0(fun, "_seeds")
-  if (length(dots) && (is.null(names(dots)) || !all(nzchar(names(dots))))) {
-    stop("All arguments in `...` must be named.", call. = FALSE)
+## Called by ivtest(), seqtest() and bintest() when `seed` has several values. `mc` is their match.call(), `frame`
+## their environment (the supplied formals are taken from it, evaluated once), `formal_names` their formals and
+## `dots` their `...`. Each seed reruns the function with the same supplied arguments, already evaluated.
+mts_dispatch <- function(fun, mc, frame, formal_names, dots, seed, file, keep_fits) {
+  supplied <- names(as.list(mc))[-1L]
+  if (is.null(supplied) || !all(nzchar(supplied))) {
+    stop("With several seeds, all arguments other than `fml` and `data` must be named.", call. = FALSE)
   }
-  if ("seed" %in% names(dots)) stop("`seed` cannot be passed to ", wrapper, "(): use `seeds`.", call. = FALSE)
+  supplied <- setdiff(supplied, c("seed", "file", "keep_fits"))
+  vals <- lapply(supplied, function(n) {
+    if (n %in% formal_names && n != "...") get(n, envir = frame) else dots[[n]]
+  })
+  names(vals) <- supplied
+  if (is.null(vals[["fml"]]) || is.null(vals[["data"]])) stop("`fml` and `data` are required.", call. = FALSE)
+  run_env <- new.env(parent = asNamespace("ivtest"))
+  for (n in supplied) assign(n, vals[[n]], envir = run_env)
+  arg_syms <- lapply(supplied, as.name)
+  names(arg_syms) <- supplied
+  run_seed <- function(s) eval(as.call(c(list(as.name(fun)), arg_syms, list(seed = s))), run_env)
+  allowed <- unique(c(formal_names, names(formals(ivtest))))
+  mts_run(fun, run_seed, vals[["fml"]], vals[["data"]], vals[setdiff(supplied, c("fml", "data"))], allowed = allowed,
+          seeds = seed, file = file, keep_fits = keep_fits, call = mts_clean_call(mc, as.name(fun)))
+}
+
+## With one seed, `file` and `keep_fits` have no use.
+mts_single_seed <- function(file, keep_fits) {
+  if (!is.null(file) || !isFALSE(keep_fits)) {
+    stop("`file` and `keep_fits` apply only when `seed` has several values.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+## The multi-seed run. `fun` is "ivtest", "seqtest" or "bintest" and `run_seed` runs it for one seed.
+mts_run <- function(fun, run_seed, fml, data, dots, allowed, seeds, file, keep_fits, call) {
+  wrapper <- paste0(fun, "()")
   unknown <- setdiff(names(dots), setdiff(allowed, "..."))
   if (length(unknown)) {
-    stop("Not an argument of ", if (fun == "seqtest") "seqtest() or ", "ivtest(): ",
+    stop("Not an argument of ", if (fun != "ivtest") paste0(fun, "() or "), "ivtest(): ",
          paste(unknown, collapse = ", "), call. = FALSE)
   }
   seeds <- mts_check_seeds(seeds)
@@ -219,6 +212,7 @@ mts_run <- function(fun, run_seed, fml, data, dots, allowed, seeds, file, keep_f
     alpha = alpha,
     n_failed = n_failed,
     call = call,
+    fun = fun,
     version = ivtest_version()
   )
   if (fun == "seqtest") {
@@ -233,7 +227,8 @@ mts_run <- function(fun, run_seed, fml, data, dots, allowed, seeds, file, keep_f
 #' @export
 print.ivtest_seeds <- function(x, ...) {
   s <- x$summary
-  cat(if (is.null(x$p_agg_condition)) "ivtest" else "seqtest", " over ", length(x$seeds), " seeds (", min(x$seeds), " to ", max(x$seeds), "): ",
+  fun <- if (!is.null(x$fun)) x$fun else if (is.null(x$p_agg_condition)) "ivtest" else "seqtest"
+  cat(fun, " over ", length(x$seeds), " seeds (", min(x$seeds), " to ", max(x$seeds), "): ",
       x$n_failed, " failed (counted as p = 1), ", sum(s$n_warnings > 0L), " with warnings\n\n", sep = "")
   p <- mts_pmatrix(s)
   ord <- c("p.holm", setdiff(mts_methods(), "p.holm"))
@@ -265,8 +260,8 @@ mts_methods <- function() paste0("p.", c("raw", "holm", "hochberg", "BH", "BY", 
 mts_check_seeds <- function(seeds) {
   ok <- is.numeric(seeds) && length(seeds) >= 2L && all(is.finite(seeds)) &&
     all(seeds == round(seeds)) && all(abs(seeds) <= .Machine$integer.max)
-  if (!ok) stop("`seeds` must be a vector of at least two integers without missing values.", call. = FALSE)
-  if (anyDuplicated(seeds)) stop("`seeds` must not contain duplicates.", call. = FALSE)
+  if (!ok) stop("Several seeds must be integers without missing values.", call. = FALSE)
+  if (anyDuplicated(seeds)) stop("`seed` must not contain duplicates.", call. = FALSE)
   as.integer(seeds)
 }
 
@@ -381,7 +376,7 @@ mts_reduce <- function(fun, fit, seed, sec, keep_fits, call, warned) {
   kept <- NULL
   if (keep_fits && !failed) {
     call[[1L]] <- as.name(fun)
-    call$seeds <- call$file <- call$keep_fits <- NULL
+    call$file <- call$keep_fits <- NULL
     call$seed <- seed
     if (seq_run && length(parts) > 1L) {
       kept <- fit
@@ -430,8 +425,8 @@ mts_md5 <- function(x) {
   unname(tools::md5sum(f))
 }
 
-## The functions and constants of the package, by default apart from those of the seed wrappers.
-mts_code <- function(skip = "^(ivtest_seeds$|seqtest_seeds$|print[.]ivtest_seeds$|mts_|[.]__|[.]packageName$)") {
+## The functions and constants of the package, by default apart from those of the multi-seed runner.
+mts_code <- function(skip = "^(print[.]ivtest_seeds$|mts_|[.]__|[.]packageName$)") {
   ns <- asNamespace("ivtest")
   nm <- sort(ls(ns, all.names = TRUE), method = "radix")
   nm <- nm[!grepl(skip, nm)]
@@ -465,12 +460,12 @@ mts_fingerprint <- function(fun, fml, data, dots, seeds) {
 mts_load <- function(file, fingerprint) {
   saved <- tryCatch(suppressWarnings(readRDS(file)), error = function(e) NULL)
   if (!is.list(saved) || !identical(saved$format, 1L) || !is.list(saved$fingerprint) || !is.list(saved$runs)) {
-    stop("`file` exists but was not written by ivtest_seeds() or seqtest_seeds(), and is not overwritten: ", file,
-         call. = FALSE)
+    stop("`file` exists but was not written by a multi-seed call of ivtest(), seqtest() or bintest(), and is not ",
+         "overwritten: ", file, call. = FALSE)
   }
   same <- vapply(names(fingerprint), function(n) identical(fingerprint[[n]], saved$fingerprint[[n]]), logical(1L))
   if (!all(same)) {
-    what <- c(wrapper = "function (ivtest_seeds() or seqtest_seeds())", args = "formula or arguments", data = "data", seeds = "seeds", code = "ivtest code",
+    what <- c(wrapper = "function (ivtest(), seqtest() or bintest())", args = "formula or arguments", data = "data", seeds = "seeds", code = "ivtest code",
               env = "R, package versions, random number generator or ivtest options")
     stop("The runs in `file` cannot be continued: changed since it was created: ",
          paste(what[names(same)[!same]], collapse = "; "), ". Use a new `file`: ", file, call. = FALSE)

@@ -4,7 +4,6 @@
 \alias{montest-aliases}
 \alias{montest}
 \alias{montestplot}
-\alias{montest_seeds}
 \alias{montest_version}
 \title{Former names of ivtest functions}
 \usage{
@@ -88,12 +87,12 @@ montest(
   grfparameters = list(),
   Zlevel = NULL,
   FE.method = c("demean", "iterate"),
-  FE.rounds = 5L
+  FE.rounds = 5L,
+  file = NULL,
+  keep_fits = FALSE
 )
 
 montestplot(object, sample = NULL, margins = NULL, grid = TRUE, numX = 10)
-
-montest_seeds(fml, data, ..., seeds = 1:51, file = NULL, keep_fits = FALSE)
 
 montest_version()
 }
@@ -105,8 +104,8 @@ The value of the new function.
 }
 \description{
 The package was called \pkg{montest} until December 2026. The old function names remain available as aliases:
-\code{montest()} is \code{\link{ivtest}()}, \code{montestplot()} is \code{\link{ivtestplot}()},
-\code{montest_seeds()} is \code{\link{ivtest_seeds}()} and \code{montest_version()} is
-\code{\link{ivtest_version}()}. Options named \code{montest.*} are read when the corresponding
+\code{montest()} is \code{\link{ivtest}()}, \code{montestplot()} is \code{\link{ivtestplot}()} and
+\code{montest_version()} is \code{\link{ivtest_version}()}. \code{montest_seeds()} has been removed: pass several
+seeds to \code{ivtest()}, see \link{ivtest-seeds}. Options named \code{montest.*} are read when the corresponding
 \code{ivtest.*} option is not set, and objects of the old class \code{"montest_seeds"} still print.
 }

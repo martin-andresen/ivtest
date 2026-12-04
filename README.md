@@ -1,6 +1,6 @@
 # ivtest
 
-Tools for detecting violations of instrument validity (monotonicity, exclusion and other LATE assumptions) using machine learning.
+Tools for detecting violations of instrument validity (monotonicity, exclusion and independence) using machine learning.
 
 The package was formerly called `montest`. The old function names `montest()`, `montestplot()` and `montest_version()` remain available as aliases (`montest_seeds()` is replaced by `ivtest(..., seed = 1:51)`), so older scripts only need `library(montest)` replaced by `library(ivtest)`.
 
@@ -59,7 +59,7 @@ estimation may be computationally heavy. Reduce computation time by reducing Dsu
 Zsubsets, Ysubsets, using conditions that are simpler to test (e.g. condition="simple" or 
 condition="MW" rather than condition="KR"), or reduce the number of inner folds.
 
-The package is developed as part of the paper "Testing Monotonicity and instrument validity: Methods and Evidence from the Applied IV Literature", joint with Tymon Słoczyński and Martin Huber
+The package is developed as part of the paper "Testing Monotonicity and Instrument Validity: Methods and Evidence from the Applied IV Literature", joint with Tymon Słoczyński and Martin Huber
 
 ## Author
 Martin Eckhoff Andresen, Department of Economics, University of Oslo

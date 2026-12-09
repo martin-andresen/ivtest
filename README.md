@@ -49,7 +49,7 @@ out2 <- ivtest(
 
 - `ivtest()` — detects violations of monotonicity / LATE assumptions
 - `seqtest()` — wrapper for ivtest(), to test violations of instrument validity with multiple treatment parts with a sequential structure
-- `bintest()` — wrapper for ivtest(), to test whether the instrument affects a finer treatment inside coarser bins
+- `bintest()` — wrapper for ivtest(), to test whether the instrument affects a treatment inside coarser bins
 - `ivtestplot()` — visualizes results
 
 ## Status

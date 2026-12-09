@@ -28,7 +28,9 @@ ivtest(
   gridtypeD = "equisized",
   gridtypeZ = "equisized",
   stratify = TRUE,
-  joint = TRUE,
+  sets = c("all", "minimal", "singletons"),
+  joint = NULL,
+  include.firststage = TRUE,
   Ysubsets = 4L,
   Dsubsets = 4L,
   Zsubsets = 4L,
@@ -224,7 +226,11 @@ unreliable (it over-rejects), so neither is considered. Replaces the former row 
 \code{Zcut}. \code{Dsubsets = K} with \code{gridtypeD = g} is \code{Dcut = "g:K"}. Passing one of them gives a
 warning (once per session), and passing it together with the new argument is an error.}
 
-\item{joint}{specifies that all Kwon-Roth conditions should be included in the test, not only those for which the subset A contains only one outcome value. Defaults to TRUE.}
+\item{sets}{Character, \code{"all"} (the default), \code{"minimal"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.}
+
+\item{joint}{Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.}
+
+\item{include.firststage}{Logical, default TRUE. Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.}
 
 \item{Zcut, Dcut, Ycut}{How the instrument, the treatment and (for \code{"KR"}) the outcome are discretized
 before stacking. Each is \code{NULL} (default: \code{"equisized:4"}), \code{"none"} (use the variable as it
@@ -660,8 +666,8 @@ Consider a multivalued instrument with K values, a multivalued treatment with J 
  \item \code{condition="simple"} tests the sharp condition of a nonnegative first stage everywhere, which tests monotonicity,
   but not exclusion in addition to instrument exogeneity. There are a total of (J-1)(K-1) such conditions.
  \item \code{condition="KR"} tests the sharp Kwon-Roth (2026) / Sun (2023) conditions for instrument validity,
- which require exclusion and monotonicity in addition to instrument exogeneity. There are in total (K-1)(L + (2^L-2) + (J-2)(2^L-1))
-  such conditions (the lowest value of the treatment contributes the L singleton sets, the highest value the 2^L-2 proper subsets of the outcome support, and each interior value all 2^L-1 subsets, the full set giving the first-stage condition at that threshold; Kwon and Roth show that the interior values are needed for sharpness). If option joint=FALSE, ivtest tests only the (K-1)JK cellwise conditions with only one outcome value in the set A.
+ which require exclusion and monotonicity in addition to instrument exogeneity. With sets="all" there are in total (K-1)J(2^L-2)
+  such conditions (all proper subsets of the outcome support at every treatment value). With sets="minimal" there are (K-1)(2L + (J-2)(2^L-2)): L singleton sets at the lowest value, the L complements of singletons at the highest, and all 2^L-2 proper subsets at each interior value, which Kwon and Roth show are needed for sharpness. With sets="singletons" there are (K-1)2L(J-1): as "minimal" at the ends and each singleton and its complement at interior values (both bounds for each outcome value), not sharp for J>2 and L>=4. The counts exclude the first-stage conditions: with \code{include.firststage = TRUE} (the default) the full outcome set is added at every treatment value but the highest, under all values of \code{sets}, so that each of the J-1 first stages is one of the KR conditions (see \code{include.firststage}).
   With a binary treatment and instrument, these conditions collapse to the conditions from Balke and Pearl (1997). Outcome variable Y must be specified.
   \item \code{condition="AHS"} tests the non-sharp condition from Andresen-Huber-Sloczynski of a nonnegative
   first stage conditional on Y, which require monotonicity and exclusion in addition to instrument exogeneity.

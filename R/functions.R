@@ -7857,7 +7857,7 @@ check_cross_memory <- function(data, mi, mc_keys__, stack) {
          " rows, needing roughly ", round(est / 2^30, 1), " GB, but only ", round(avail / 2^30, 1),
          " GB of memory are free. ",
          if (isTRUE(stack)) "Try stack = FALSE, or " else "Try ",
-         "fewer margins (e.g. fewer bins in Dcut/Ycut, joint = FALSE), or set memcheck = FALSE to skip this check.",
+         "fewer margins (e.g. fewer bins in Dcut/Ycut, sets = \"minimal\" or \"singletons\"), or set memcheck = FALSE to skip this check.",
          call. = FALSE)
   }
   invisible(NULL)

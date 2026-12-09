@@ -428,7 +428,10 @@
 #'   search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
 #'   forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
 #'   core.
-#' @param joint specifies that all Kwon-Roth conditions should be included in the test, not only those for which the subset A contains only one outcome value. Defaults to TRUE.
+#' @param sets Character, \code{"all"} (the default), \code{"minimal"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
+#' @param joint Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.
+#'
+#' @param include.firststage Logical, default TRUE. Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.
 #'
 #' @details
 #' The rough steps of the ivtest algorithm is as follows
@@ -460,8 +463,8 @@
 #'  \item \code{condition="simple"} tests the sharp condition of a nonnegative first stage everywhere, which tests monotonicity,
 #'   but not exclusion in addition to instrument exogeneity. There are a total of (J-1)(K-1) such conditions.
 #'  \item \code{condition="KR"} tests the sharp Kwon-Roth (2026) / Sun (2023) conditions for instrument validity,
-#'  which require exclusion and monotonicity in addition to instrument exogeneity. There are in total (K-1)(L + (2^L-2) + (J-2)(2^L-1))
-#'   such conditions (the lowest value of the treatment contributes the L singleton sets, the highest value the 2^L-2 proper subsets of the outcome support, and each interior value all 2^L-1 subsets, the full set giving the first-stage condition at that threshold; Kwon and Roth show that the interior values are needed for sharpness). If option joint=FALSE, ivtest tests only the (K-1)JK cellwise conditions with only one outcome value in the set A.
+#'  which require exclusion and monotonicity in addition to instrument exogeneity. With sets="all" there are in total (K-1)J(2^L-2)
+#'   such conditions (all proper subsets of the outcome support at every treatment value). With sets="minimal" there are (K-1)(2L + (J-2)(2^L-2)): L singleton sets at the lowest value, the L complements of singletons at the highest, and all 2^L-2 proper subsets at each interior value, which Kwon and Roth show are needed for sharpness. With sets="singletons" there are (K-1)2L(J-1): as "minimal" at the ends and each singleton and its complement at interior values (both bounds for each outcome value), not sharp for J>2 and L>=4. The counts exclude the first-stage conditions: with \code{include.firststage = TRUE} (the default) the full outcome set is added at every treatment value but the highest, under all values of \code{sets}, so that each of the J-1 first stages is one of the KR conditions (see \code{include.firststage}).
 #'   With a binary treatment and instrument, these conditions collapse to the conditions from Balke and Pearl (1997). Outcome variable Y must be specified.
 #'   \item \code{condition="AHS"} tests the non-sharp condition from Andresen-Huber-Sloczynski of a nonnegative
 #'   first stage conditional on Y, which require monotonicity and exclusion in addition to instrument exogeneity.
@@ -582,7 +585,7 @@
 
 ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS=NULL,condition=NULL,inner.folds=NULL,crossfit=NULL,
                  stabilize.scores="hajek",aipw.clip="auto",drop_singletons=TRUE,drop_novar_Z=TRUE,weight=NULL,cluster=NULL,seed=10101,minsize=50L,miness=10,
-                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,joint=TRUE,
+                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("all","minimal","singletons"),joint=NULL,include.firststage=TRUE,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=TRUE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
@@ -590,6 +593,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),grfparameters=list(),
                  Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L,file=NULL,keep_fits=FALSE
 ){
+
+  ## `joint` is the former name of `sets`.
+  if (!is.null(joint)) {
+    if (!missing(sets)) stop("Pass either `sets` or the deprecated `joint`, not both.", call. = FALSE)
+    if (!isTRUE(joint) && !isFALSE(joint)) stop("`joint` must be TRUE or FALSE.", call. = FALSE)
+    warning("`joint` is deprecated; use sets = \"all\" (joint = TRUE) or sets = \"singletons\" (joint = FALSE).", call. = FALSE)
+    sets <- if (joint) "all" else "singletons"
+  }
+  sets <- match.arg(sets, c("all", "minimal", "singletons"))
 
   ## Several seeds: run this call once per seed and combine (see R/seeds.R).
   if (length(seed) > 1L) {
@@ -1142,6 +1154,16 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   if (is.null(pool)) pool <- setdiff(pool_default, if (is.null(select)) character() else select)
   if (is.null(select)) select <- setdiff(select_default, if (is.null(pool_input)) character() else pool)
   select <- intersect(select, pool_vocab)
+
+  if (!isTRUE(include.firststage) && !isFALSE(include.firststage)) {
+    stop("`include.firststage` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (include.firststage && all(c("simple", "KR") %in% condition)) {
+    warning("`condition` contains both \"simple\" and \"KR\", but the KR conditions already include the first stage at every ",
+            "treatment threshold, so these moments are tested twice",
+            if ("condition" %in% c(pool, select)) " and enter the test over conditions twice" else " and add to the multiple-testing correction",
+            ". Drop \"simple\", or set include.firststage = FALSE to keep the first stages out of KR.", call. = FALSE)
+  }
 
   ## Whether to split the sample and search (`local`) or to report the global estimates in each
   ## margin cell. The search needs features for the causal forest: the covariates in `fml`/`fml.C`,
@@ -2841,44 +2863,39 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     A_specs <- list()
 
     for (dv in Dsup) {
-      if (joint == FALSE) {
+      is_lo <- dv == min(Dsup)
+      is_hi <- dv == max(Dsup)
+      singles <- all_subsets(Ysup, min_size = 1L, max_size = 1L)
+      compls  <- if (L >= 2L) lapply(Ysup, function(y) setdiff(Ysup, y)) else list()
 
-        if (dv == min(Dsup)) {
-          ## Match LATEtest Q0 singleton conditions:
-          ## Q = -1(Y in {y}, D = dmin)
-          A_list <- all_subsets(Ysup, min_size = 1L, max_size = 1L)
+      if (sets == "all") {
+        ## every proper subset at every treatment value
+        A_list <- if (is_hi && L < 2L) list() else all_subsets(Ysup, min_size = 1L, max_size = L)
 
-        } else if (dv == max(Dsup)) {
-          ## Match LATEtest Q1 singleton conditions under current Q construction:
-          ## Q = D - 1(Y in A, D = dmax)
-          ##   = 1(D = dmax, Y notin A)
-          ## so use complements of singletons.
-          A_list <- lapply(Ysup, function(y) setdiff(Ysup, y))
+      } else if (is_lo) {
+        ## "minimal" and "singletons": Q = -1(Y in {y}, D = dmin), as in LATEtest Q0
+        A_list <- singles
 
-        } else {
-          ## For interior treatment values there is no binary-LATEtest analogue.
-          ## If joint=FALSE is meant to be "singleton-style", use singleton sets.
-          A_list <- unique(c(
-            all_subsets(Ysup, min_size = 1L, max_size = 1L),
-            lapply(Ysup, function(y) setdiff(Ysup, y))
-          ))
-        }
+      } else if (is_hi) {
+        ## "minimal" and "singletons": complements of singletons, as in LATEtest Q1
+        ## (Q = D - 1(Y in A, D = dmax) = 1(D = dmax, Y notin A))
+        A_list <- compls
 
-      } else if (dv == min(Dsup)) {
-
-        A_list <- all_subsets(Ysup, min_size = 1L, max_size = 1L)
-
-      } else if (dv == max(Dsup)) {
-
-        A_list <- if (L >= 2L) {
-          all_subsets(Ysup, min_size = 1L, max_size = L - 1L)
-        } else {
-          list()
-        }
+      } else if (sets == "minimal") {
+        ## interior values: every subset is needed for sharpness
+        A_list <- all_subsets(Ysup, min_size = 1L, max_size = L)
 
       } else {
+        ## "singletons", interior values: each singleton and its complement
+        A_list <- unique(c(singles, compls))
+      }
 
-        A_list <- all_subsets(Ysup, min_size = 1L, max_size = L)
+      ## The full outcome set at dv is the first-stage condition at the next
+      ## threshold: one per threshold, at every value but the highest, and only
+      ## here, so that `sets` does not change which first stages are tested.
+      if (L > 1L) {
+        A_list <- A_list[lengths(A_list) < L]
+        if (include.firststage && dv != max(Dsup)) A_list <- c(A_list, list(Ysup))
       }
 
       if (length(A_list)) {
@@ -2899,6 +2916,16 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
 
     data.table::rbindlist(A_specs, use.names = TRUE, fill = TRUE)
     } ## end make_A_idx()
+
+    if (!include.firststage && !"simple" %in% condition && is.null(kr_sums)) {
+      kr_values <- if (has_block) {
+        max(vapply(blk_vals, function(b) data.table::uniqueN(data[block == b][[Dbincol]]), integer(1L)))
+      } else data.table::uniqueN(data[[Dbincol]])
+      if (kr_values >= 4L) {
+        warning("include.firststage = FALSE and `condition` does not contain \"simple\": with four or more treatment values ",
+                "the first stages at the interior thresholds are then not tested, and the KR conditions are not sharp.", call. = FALSE)
+      }
+    }
 
     if (!is.null(kr_sums)) {
       ## seqtest()'s FSDY/FSSY: one summed cell per row of kr_sums, Q = 1{D = max, W = w_hi} - 1{D = min, W = w_lo}.
@@ -3393,7 +3420,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     ## Dcut.slack: add each row's slack pseudo-outcome (that of both cells for summed rows), which relaxes the
     ## inequality by the most coarsening bias that the reference first stages allow (see dslack_S()).
     if (slack_on) {
-      data[condition == "KR", Q := Q + dslack_S(D.ref__, dval, slack_lut)]
+      ## First-stage rows (the set holds every outcome value) need no slack: the
+      ## binned first stage is nonnegative under monotonicity in the reference bins.
+      if (is.null(kr_sums)) {
+        data[condition == "KR", first_stage__ := all(get(Ycol) %in% Avals[[1L]]), by = kr_by]
+        data[condition == "KR" & first_stage__ == FALSE, Q := Q + dslack_S(D.ref__, dval, slack_lut)]
+        data[, first_stage__ := NULL]
+      } else {
+        data[condition == "KR", Q := Q + dslack_S(D.ref__, dval, slack_lut)]
+      }
       if (!is.null(kr_sums)) data[condition == "KR", Q := Q + dslack_S(D.ref__, dmin__, slack_lut)]
     }
     data[, dmin__ := NULL]

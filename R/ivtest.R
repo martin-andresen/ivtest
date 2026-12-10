@@ -354,7 +354,7 @@
 #'   testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 #'   \code{"yval"}, \code{"condition"}, \code{"equation"},
 #'   \code{"all"}, and \code{"none"}. The default is \code{c("zmargin", "dval", "yval", "equation")}
-#'   (margins that do not exist for the requested conditions are ignored), minus anything the user specifies in \code{select}. A margin cannot appear in both \code{pool} and \code{select}. Relevant margins that appear in neither are all tested, and tests are corrected for multiple hypothesis testing.
+#'   (margins that do not exist for the requested conditions are ignored), minus anything the user specifies in \code{select}. Without a search (no covariates in \code{fml} or \code{fml.C}, e.g. \code{fml.C = ~1}, and neither \code{"MW"} nor \code{"AHS"}) the default is \code{"none"}: every margin cell is tested on its own, with a multiple-testing correction. A margin cannot appear in both \code{pool} and \code{select}. Relevant margins that appear in neither are all tested, and tests are corrected for multiple hypothesis testing.
 #' @param select Character vector controlling which dimensions are selected over when finding testing subsets
 #'   testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 #'   \code{"yval"}, \code{"condition"}, \code{"equation"},
@@ -428,7 +428,7 @@
 #'   search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
 #'   forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
 #'   core.
-#' @param sets Character, \code{"all"} (the default), \code{"minimal"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
+#' @param sets Character, \code{"minimal"} (the default), \code{"all"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
 #' @param joint Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.
 #'
 #' @param include.firststage Logical, default TRUE. Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.
@@ -585,7 +585,7 @@
 
 ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS=NULL,condition=NULL,inner.folds=NULL,crossfit=NULL,
                  stabilize.scores="hajek",aipw.clip="auto",drop_singletons=TRUE,drop_novar_Z=TRUE,weight=NULL,cluster=NULL,seed=10101,minsize=50L,miness=10,
-                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("all","minimal","singletons"),joint=NULL,include.firststage=TRUE,
+                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("minimal","all","singletons"),joint=NULL,include.firststage=TRUE,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=TRUE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
@@ -601,7 +601,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     warning("`joint` is deprecated; use sets = \"all\" (joint = TRUE) or sets = \"singletons\" (joint = FALSE).", call. = FALSE)
     sets <- if (joint) "all" else "singletons"
   }
-  sets <- match.arg(sets, c("all", "minimal", "singletons"))
+  sets <- match.arg(sets, c("minimal", "all", "singletons"))
 
   ## Several seeds: run this call once per seed and combine (see R/seeds.R).
   if (length(seed) > 1L) {
@@ -1180,6 +1180,9 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     if (has_block) "block"
   )
   local <- has_feat || length(intersect(select, possible_sel)) > 0L
+  ## Without features there is no search to concentrate power, and pooling would only average the
+  ## margin cells (diluting a violation in one of them): by default every cell is tested on its own.
+  if (!has_feat && is.null(pool_input)) pool <- character()
 
   ## Pooling the sample halves is only valid when no data-driven choice of cells determines the
   ## tests: the cells selected by both sample directions would be pooled, and that choice uses

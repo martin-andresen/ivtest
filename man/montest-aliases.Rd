@@ -31,7 +31,7 @@ montest(
   gridtypeD = "equisized",
   gridtypeZ = "equisized",
   stratify = TRUE,
-  sets = c("all", "minimal", "singletons"),
+  sets = c("minimal", "all", "singletons"),
   joint = NULL,
   include.firststage = TRUE,
   Ysubsets = 4L,

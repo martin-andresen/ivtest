@@ -28,7 +28,7 @@ ivtest(
   gridtypeD = "equisized",
   gridtypeZ = "equisized",
   stratify = TRUE,
-  sets = c("all", "minimal", "singletons"),
+  sets = c("minimal", "all", "singletons"),
   joint = NULL,
   include.firststage = TRUE,
   Ysubsets = 4L,
@@ -226,7 +226,7 @@ unreliable (it over-rejects), so neither is considered. Replaces the former row 
 \code{Zcut}. \code{Dsubsets = K} with \code{gridtypeD = g} is \code{Dcut = "g:K"}. Passing one of them gives a
 warning (once per session), and passing it together with the new argument is an error.}
 
-\item{sets}{Character, \code{"all"} (the default), \code{"minimal"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.}
+\item{sets}{Character, \code{"minimal"} (the default), \code{"all"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.}
 
 \item{joint}{Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.}
 
@@ -314,7 +314,7 @@ required within each sample half and margin cell considered for residual variati
 testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},
 \code{"yval"}, \code{"condition"}, \code{"equation"},
 \code{"all"}, and \code{"none"}. The default is \code{c("zmargin", "dval", "yval", "equation")}
-(margins that do not exist for the requested conditions are ignored), minus anything the user specifies in \code{select}. A margin cannot appear in both \code{pool} and \code{select}. Relevant margins that appear in neither are all tested, and tests are corrected for multiple hypothesis testing.}
+(margins that do not exist for the requested conditions are ignored), minus anything the user specifies in \code{select}. Without a search (no covariates in \code{fml} or \code{fml.C}, e.g. \code{fml.C = ~1}, and neither \code{"MW"} nor \code{"AHS"}) the default is \code{"none"}: every margin cell is tested on its own, with a multiple-testing correction. A margin cannot appear in both \code{pool} and \code{select}. Relevant margins that appear in neither are all tested, and tests are corrected for multiple hypothesis testing.}
 
 \item{select}{Character vector controlling which dimensions are selected over when finding testing subsets
 testing subsets. Allowed values are \code{"zmargin"}, \code{"dval"},

@@ -475,7 +475,7 @@
 #'   thrown otherwise. There are a total of (K-1) such conditions.
 #'   \item \code{condition = "MW"} tests the sharp conditions from Mourifie and Wan (2017), which test monotonicity
 #'   and exclusion conditional on instrument validity. A multivalued instrument is handled by stacking adjacent
-#'   contrasts (see \code{zmargin}), each of which is a binary-instrument MW problem. MW needs a binary treatment (an error otherwise); for a multivalued treatment use \code{condition = "KR"} with \code{sets = "learned"}. With a binary instrument, \code{parametric = TRUE} and \code{target = "overlap"}, the score is
+#'   contrasts (see \code{zmargin}), each of which is a binary-instrument MW problem. With a multivalued treatment, MW tests only the two endpoint inequalities, the Mourifie-Wan inequality for \eqn{D} = its highest value and for \eqn{D} = its lowest value (the other values are not pooled into the event, since that would mix potential outcomes), and warns: the test is valid but not sharp, because it ignores the restrictions at interior treatment values; use \code{condition = "KR"} (with \code{sets = "learned"}) for the sharp test. If \code{D} is binned, the endpoints are those of the binned treatment. With a binary instrument, \code{parametric = TRUE} and \code{target = "overlap"}, the score is
 #'   computed as the pseudo-outcome times \eqn{Z - e}, which never divides by the propensity \eqn{e}: \eqn{e} is not
 #'   clipped, may fall outside [0,1], and \code{fml} may include fixed effects. This is singly robust: it requires a
 #'   correct model of \eqn{E[Z|X]}. In all other cases the score is inverse probability weighted and \code{fml} may not
@@ -1022,7 +1022,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   }
 
   ## `mw_sets` and `mw_cutoff` belonged to the multivalued-treatment MW, which is now KR with sets = "learned".
-  if (!is.null(mw_sets)) stop("`mw_sets` is defunct: condition = \"MW\" needs a binary treatment; use condition = \"KR\" with sets = \"learned\" for a multivalued treatment.", call. = FALSE)
+  if (!is.null(mw_sets)) stop("`mw_sets` is defunct: condition = \"MW\" with a multivalued treatment tests the endpoints only; use condition = \"KR\" with sets = \"learned\" for the sharp test.", call. = FALSE)
   if (!is.null(mw_cutoff)) {
     warning("`mw_cutoff` is deprecated; use `set_cutoff`.", call. = FALSE)
     set_cutoff <- mw_cutoff
@@ -1843,7 +1843,12 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ## multivalued Z and defeat this guard entirely.
   ## MW is defined for a binary treatment only.
   if (J > 2L && ("MW" %in% condition)) {
-    stop("condition = \"MW\" needs a binary treatment (D has ", J, " values here); use condition = \"KR\" with sets = \"learned\" for a multivalued treatment.", call. = FALSE)
+    warning("condition = \"MW\" with a multivalued treatment (D has ", J, " values here) tests only the two endpoint conditions, ",
+            "the Mourifie-Wan inequality for D = ", "the highest value and for D = the lowest value, each with the others pooled out of the event. ",
+            "It is valid but not sharp: it ignores the restrictions at interior treatment values. ",
+            "Use condition = \"KR\" (with sets = \"learned\") for the sharp test.",
+            if (J_true > J) " D is binned here, so the endpoints are those of the binned treatment; they are valid only if the extreme bins are single values of D." else "",
+            call. = FALSE)
   }
   if (J_true>2&("AHS" %in% condition)) {
     stop(
@@ -2769,9 +2774,21 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     }
 
     ## MW uses D.bin directly below. If D is binary, dval is not a meaningful
-    ## MW margin and should not enter margin_index.
+    ## MW margin and should not enter margin_index. With a multivalued D only the endpoint inequalities are
+    ## tested: equation 1 is the one for D = the highest value (the cut D >= max of the one-sided screen),
+    ## equation 0 the one for D = the lowest value (the cut D >= the second value), within block.
+    mw_eq_done <- FALSE
     if (J == 2L && "dval" %in% names(tmp)) {
       tmp[, dval := NULL]
+    } else if (J > 2L && "dval" %in% names(tmp)) {
+      bl_ <- intersect("block", names(tmp))
+      tmp[, `:=`(dtop__ = max(dval), dbot__ = min(dval)), by = if (length(bl_)) bl_]
+      tmp <- data.table::rbindlist(list(
+        tmp[dval == dtop__][, equation := 1L],
+        tmp[dval == dbot__][, equation := 0L]
+      ), use.names = TRUE)
+      tmp[, c("dval", "dtop__", "dbot__") := NULL]
+      mw_eq_done <- TRUE
     }
 
     ## If Z is binary, zmargin is not a meaningful MW margin.
@@ -2781,12 +2798,14 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
 
     tmp[, condition := "MW"]
 
-    eq_idx <- data.table::data.table(equation = 0:1, dummy__ = 1L)
-    tmp[, dummy__ := 1L]
+    if (!mw_eq_done) {
+      eq_idx <- data.table::data.table(equation = 0:1, dummy__ = 1L)
+      tmp[, dummy__ := 1L]
 
-    tmp <- eq_idx[tmp, on = "dummy__", allow.cartesian = TRUE][
-      , dummy__ := NULL
-    ]
+      tmp <- eq_idx[tmp, on = "dummy__", allow.cartesian = TRUE][
+        , dummy__ := NULL
+      ]
+    }
 
     ## Without always-takers (D = 0 whenever Z = 0) the D = 1 inequality
     ## (equation 1) holds by construction; without never-takers the D = 0
@@ -3310,9 +3329,21 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
         ((1 - data[[Zcol]][nrm$i_]) / (1 - data[[zhat]][nrm$i_])) / nrm$a0
     }
 
+    ## Equation 1 is the inequality for D = the highest value, equation 0 the one for D = the lowest value (within block).
+    ## For a binary D these are D and 1 - D; for a multivalued D only the endpoints are tested.
+    d_ <- as.numeric(data[[Dcol]])
+    if (has_block) {
+      d_hi_ <- stats::ave(d_, data[["block"]], FUN = function(x) max(x, na.rm = TRUE))
+      d_lo_ <- stats::ave(d_, data[["block"]], FUN = function(x) min(x, na.rm = TRUE))
+    } else {
+      d_hi_ <- max(d_, na.rm = TRUE)
+      d_lo_ <- min(d_, na.rm = TRUE)
+    }
+    d_top_ <- as.numeric(d_ == d_hi_)
+    d_bot_ <- as.numeric(d_ == d_lo_)
     data[
       is_MW_bin,
-      Q := (equation * get(Dcol) - (1 - equation) * (1 - get(Dcol))) * ipw__[is_MW_bin]
+      Q := (equation * d_top_[is_MW_bin] - (1 - equation) * d_bot_[is_MW_bin]) * ipw__[is_MW_bin]
     ]
 
   }

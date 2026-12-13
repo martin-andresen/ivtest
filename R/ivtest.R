@@ -2782,10 +2782,12 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       tmp[, dval := NULL]
     } else if (J > 2L && "dval" %in% names(tmp)) {
       bl_ <- intersect("block", names(tmp))
-      tmp[, `:=`(dtop__ = max(dval), dbot__ = min(dval)), by = if (length(bl_)) bl_]
+      ## A block with a binary treatment has no dval (NA after the stacking of the blocks): both equations, as for binary D.
+      tmp[, `:=`(dtop__ = suppressWarnings(max(dval, na.rm = TRUE)), dbot__ = suppressWarnings(min(dval, na.rm = TRUE))),
+          by = if (length(bl_)) bl_]
       tmp <- data.table::rbindlist(list(
-        tmp[dval == dtop__][, equation := 1L],
-        tmp[dval == dbot__][, equation := 0L]
+        tmp[is.na(dval) | dval == dtop__][, equation := 1L],
+        tmp[is.na(dval) | dval == dbot__][, equation := 0L]
       ), use.names = TRUE)
       tmp[, c("dval", "dtop__", "dbot__") := NULL]
       mw_eq_done <- TRUE

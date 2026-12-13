@@ -5600,6 +5600,7 @@ forest_test <- function(
     sort_pred_o = NULL,
     scores  = "scores",
     scores_test = NULL,
+    resid_outcome_test = NULL,
     x_names = NULL,
     minsize = 50L,
     arm = NULL,
@@ -5795,6 +5796,13 @@ forest_test <- function(
 
   resid_treat_v <- if (use_centering || can_recenter) as.numeric(data[[resid_treat_col]]) else NULL
   resid_outcome_v <- if (use_centering || can_recenter) as.numeric(data[[resid_outcome_col]]) else NULL
+  ## Held-out-stage outcome residuals: as `scores_test`, differ from `resid_outcome_v` only for rows whose
+  ## pseudo-outcome depends on a set learned within a sample half (KR with sets = "learned").
+  resid_outcome_v_test <- resid_outcome_v
+  if (!is.null(resid_outcome_v) && !is.null(resid_outcome_test)) {
+    ro__ <- as.numeric(data[[as.character(resid_outcome_test)]])
+    resid_outcome_v_test[!is.na(ro__)] <- ro__[!is.na(ro__)]
+  }
   sample_weight_v <- if (use_centering) {
     if (!is.null(sample_weight_col)) as.numeric(data[[sample_weight_col]]) else rep(1.0, n)
   } else {
@@ -6449,7 +6457,7 @@ forest_test <- function(
     w_sandwich = if (!is.null(wv_sandwich)) wv_sandwich else NA_real_,
     cl = clv,
     resid_treat = if (use_centering || can_recenter) resid_treat_v else NA_real_,
-    resid_outcome = if (use_centering || can_recenter) resid_outcome_v else NA_real_,
+    resid_outcome = if (use_centering || can_recenter) resid_outcome_v_test else NA_real_,
     sample_weight = if (use_centering) sample_weight_v else NA_real_,
     center = if (use_centering) center_v else FALSE,
     tau = if (can_recenter) predv else NA_real_,

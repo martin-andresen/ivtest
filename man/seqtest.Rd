@@ -98,9 +98,8 @@ all other arguments straight through. The conditions are
     \eqn{1\{D1=1,D2=1,Y\in b\} - 1\{D1=0,D2=0,Y\in b\}}, i.e. the first stage of \eqn{(D1+D2-1)1\{Y\in b\}} is nonnegative.}
   \item{\code{"MWD"}}{The Mourifie-Wan conditions with D1 as the treatment and D2 as the outcome,
     i.e. \code{ivtest(D2 ~ X | D1 ~ Z, condition = "MW")}. As for \code{ivtest}'s \code{"MW"}, Z must be
-    binary and \code{fml} may not contain fixed effects. D1 may be multivalued and ordered: the endpoint
-    conditions are then pointwise sign restrictions, and the interior values are tested with outcome sets
-    learned on the training half (see \code{ivtest}); the forest search it requires runs automatically.}
+    binary and \code{fml} may not contain fixed effects. D1 must be binary (an error otherwise; use the KR
+    conditions with \code{sets = "learned"} for a multivalued treatment); D2 may be multivalued. The forest search it requires runs automatically.}
   \item{\code{"MWDY"}}{As \code{"MWD"} with (D2, Y) as outcomes, i.e.
     \code{ivtest(D2 + Y ~ X | D1 ~ Z, condition = "MW")}; each outcome is residualized separately (see
     \code{Y.res}) and all enter the forest. Requires Y.}
@@ -110,11 +109,10 @@ all other arguments straight through. The conditions are
     or the user's \code{cluster}), so \code{pool = "block"} and \code{select = "block"} pool or select across them
     and everything is corrected as one family. The first outcome column is D2 in block 1 and a constant in block 2,
     the Y columns are shared; outcomes are residualized and nuisances fitted within each block, and Y is not binned.
-    \code{block} and \code{Dsubsets} may not be passed. D1 and D2 may be multivalued and ordered (two-valued ones are
+    \code{block} and \code{Dsubsets} may not be passed. D1 and D2 must be binary as treatments (two-valued ones are
     recoded to 0/1; as for \code{"MWD"} the forest search it requires runs automatically), and rows with missing values in D1, D2 or Y
-    are dropped with a message (for all conditions). With a multivalued D2 the second-treatment conditions are the Mourifie-Wan conditions for D2, which are
-    pointwise only at the endpoints of D2 and learned-set budget bounds in the interior. The intersection of the two
-    sets of conditions is not sharp when D1 is multivalued. \code{block} is \code{"MWDY"} for the D1 problem and \code{"MWD2Y"} for the D2 problem. Requires Y and the forest search.}
+    are dropped with a message (for all conditions). The intersection of the two
+    sets of conditions is not sharp. \code{block} is \code{"MWDY"} for the D1 problem and \code{"MWD2Y"} for the D2 problem. Requires Y and the forest search.}
 }
 }
 \details{

@@ -334,7 +334,7 @@
 #' @param gridtypeY,gridtypeD,gridtypeZ,Ysubsets,Dsubsets,Zsubsets Deprecated; use \code{Ycut}, \code{Dcut},
 #'   \code{Zcut}. \code{Dsubsets = K} with \code{gridtypeD = g} is \code{Dcut = "g:K"}. Passing one of them gives a
 #'   warning (once per session), and passing it together with the new argument is an error.
-#' @param Y.res Logical; if \code{TRUE}, outcomes are residualized from X before tests that use
+#' @param Y.res Logical, default \code{FALSE}; if \code{TRUE}, outcomes are residualized from X before tests that use
 #'   outcome on the right hand side \code{MW,AHS}.
 #' @param testtype Character string selecting the subset-search routine. Must be
 #'   \code{"forest"} or \code{"CART"}. Default: Forest.
@@ -414,24 +414,27 @@
 #' @param screen Screening rule for deciding what determines a "promising" leaf or cell to carry forward to testing. May be "minimum","negative","nonpositive","stepdown","fg_relevant","none","power". Defaults to \code{"power"} (\code{"stepdown"} with \code{testtype = "CART"} or \code{stack = FALSE}, where \code{"power"} is not available), described below. \code{"stepdown"} is the Holm stepdown screen on the training t-statistics. \code{"power"} (forest search with \code{stack = TRUE} only) keeps, within each group of cells that differ only in the margins in \code{select}, the top-j cells by training t-statistic that maximize the predicted probability that at least one is rejected by a Holm test on the held-out half. The held-out statistics are predicted from the training t-statistics with variance inflated by \code{1 + phi} (\code{options(ivtest.power_phi = 1)}, \code{0} is a pure plug-in) and the training-side correlation between the cells; no prior is used. The rule only affects which cells are carried forward, not the validity of the held-out test. The final Holm runs over all selected cells of all groups; the rule assumes every group selects as many cells as the one being screened, i.e. the Holm level alpha/(G*j) with G the number of groups, an approximation.
 #' @param cp,maxrankcp,alpha,prune Tuning parameters for the CART-based search
 #'   routine. See Details.
-#' @param Zparameters,Yparameters,Qparameters,Cparameters,Sparameters,Rparameters Named lists of
+#' @param Zparameters,Yparameters,Qparameters,Cparameters,Sparameters,Gparameters,Rparameters Named lists of
 #'   additional arguments passed to the underlying estimation routines for different
 #'   nuisance or target models. See regression_forest, causal_forest, feols and rpart for for details.
 #'   Unless \code{num.trees} is supplied, the nuisance forests (\code{Zparameters}, \code{Yparameters},
 #'   \code{Qparameters}, \code{Sparameters}) use 500 trees and the causal/outcome forests (\code{Cparameters}) use 2000.
 #'   If \code{Sparameters} is empty, the score-variance forest of \code{priority} uses \code{Cparameters} (so it must then
-#'   only contain arguments \code{regression_forest} accepts).
+#'   only contain arguments \code{regression_forest} accepts). \code{Gparameters} is for the regression forest of the learned
+#'   sets (\code{sets = "learned"}, 2000 trees by default); it does not fall back to \code{Cparameters}.
 #' @param grfparameters Named list of arguments for every \pkg{grf} forest, e.g. \code{list(num.threads = 16)}. An
 #'   argument set in a forest's own list (\code{Zparameters}, \code{Yparameters}, \code{Qparameters}, \code{Cparameters},
-#'   \code{Sparameters}) takes precedence, argument by argument, and \code{num.trees} here replaces both defaults.
+#'   \code{Sparameters}, \code{Gparameters}) takes precedence, argument by argument, and \code{num.trees} here replaces both defaults.
 #'   It is not passed to \pkg{fixest} or \pkg{rpart}, so it has no effect on parametric nuisance models or the CART
 #'   search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
 #'   forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
 #'   core.
-#' @param sets Character, \code{"minimal"} (the default), \code{"all"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
+#' @param sets Character, \code{"minimal"} (the default), \code{"all"}, \code{"singletons"} or \code{"learned"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"learned"} uses one set per treatment value, learned from the data on the training half, so the outcome is not discretized (\code{Ycut}, \code{Ysubsets} and \code{gridtypeY} are not used) and the number of conditions is J (plus J-1 first-stage conditions with \code{include.firststage = TRUE}, not the default here), independent of the number of outcome values. The set at treatment value m is the set of (Y, X) where a regression forest estimates the instrument-induced change in the mass at (D = m, Y) to be positive (above \code{set_cutoff}); it is estimated within each sample half, used out of bag on the training half and applied to the other half for the held-out test. Any such set gives a valid condition, so the quality of the estimate only affects power. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
+#' @param set_cutoff Nonnegative number, default 0. With \code{sets = "learned"}: the learned set at each treatment value contains the (Y, X) where the estimated instrument-induced mass change exceeds this cutoff. \code{mw_cutoff} is a deprecated name.
+#' @param mw_cutoff,mw_sets Deprecated. They belonged to the multivalued-treatment version of \code{condition = "MW"}, which is replaced by \code{condition = "KR"} with \code{sets = "learned"}; \code{mw_cutoff} is the old name of \code{set_cutoff}, and \code{mw_sets} is an error if set.
 #' @param joint Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.
 #'
-#' @param include.firststage Logical, default TRUE. Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.
+#' @param include.firststage Logical, default TRUE, except FALSE with \code{sets = "learned"} (the learned set at each treatment value minimizes the condition over all sets, so the first stages are implied in the population, and in the simulations leaving them out lost no power). Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.
 #'
 #' @details
 #' The rough steps of the ivtest algorithm is as follows
@@ -472,10 +475,11 @@
 #'   thrown otherwise. There are a total of (K-1) such conditions.
 #'   \item \code{condition = "MW"} tests the sharp conditions from Mourifie and Wan (2017), which test monotonicity
 #'   and exclusion conditional on instrument validity. A multivalued instrument is handled by stacking adjacent
-#'   contrasts (see \code{zmargin}), each of which is a binary-instrument MW problem. A multivalued treatment is allowed: the endpoint treatment values give the pointwise MW sign restrictions, and the interior
-#'   values use outcome sets learned on the training half (\code{mw_sets = "datadriven"}; \code{"endpoints"} drops
-#'   interior values). \code{fml} may not include fixed effects (MW's Q statistic uses Z.hat directly as a propensity
-#'   weight, with no AIPW/FWL orthogonalization protecting it), and \code{linearZ}/\code{linearD} are disallowed because
+#'   contrasts (see \code{zmargin}), each of which is a binary-instrument MW problem. MW needs a binary treatment (an error otherwise); for a multivalued treatment use \code{condition = "KR"} with \code{sets = "learned"}. With a binary instrument, \code{parametric = TRUE} and \code{target = "overlap"}, the score is
+#'   computed as the pseudo-outcome times \eqn{Z - e}, which never divides by the propensity \eqn{e}: \eqn{e} is not
+#'   clipped, may fall outside [0,1], and \code{fml} may include fixed effects. This is singly robust: it requires a
+#'   correct model of \eqn{E[Z|X]}. In all other cases the score is inverse probability weighted and \code{fml} may not
+#'   include fixed effects. \code{linearZ}/\code{linearD} are disallowed because
 #'   the MW moment conditions are always indicator-based, never slope-based. \code{"KR"} localizes in the outcome through
 #'   margin cells (the sets A) and in \code{X} through the subgroup search, and \code{"simple"} has no outcome (it localizes
 #'   in \code{X} only). Unlike these, \code{"MW"} and \code{"AHS"} have no outcome cells: \code{Y} (if any) and \code{X} are both
@@ -585,12 +589,12 @@
 
 ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS=NULL,condition=NULL,inner.folds=NULL,crossfit=NULL,
                  stabilize.scores="hajek",aipw.clip="auto",drop_singletons=TRUE,drop_novar_Z=TRUE,weight=NULL,cluster=NULL,seed=10101,minsize=50L,miness=10,
-                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("minimal","all","singletons"),joint=NULL,include.firststage=TRUE,
-                 Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=TRUE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
+                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("minimal","all","singletons","learned"),joint=NULL,include.firststage=NULL,
+                 Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=FALSE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
-                 doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=c("datadriven","endpoints"),mw_cutoff=0,progress=interactive(),
+                 doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=NULL,mw_cutoff=NULL,set_cutoff=0,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
-                 Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),grfparameters=list(),
+                 Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),Gparameters=list(),grfparameters=list(),
                  Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L,file=NULL,keep_fits=FALSE
 ){
 
@@ -601,7 +605,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     warning("`joint` is deprecated; use sets = \"all\" (joint = TRUE) or sets = \"singletons\" (joint = FALSE).", call. = FALSE)
     sets <- if (joint) "all" else "singletons"
   }
-  sets <- match.arg(sets, c("minimal", "all", "singletons"))
+  sets <- match.arg(sets, c("minimal", "all", "singletons", "learned"))
 
   ## Several seeds: run this call once per seed and combine (see R/seeds.R).
   if (length(seed) > 1L) {
@@ -1017,12 +1021,22 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     } else condition="KR"
   }
 
-  mw_sets <- match.arg(mw_sets)
-  stopifnot(is.numeric(mw_cutoff), length(mw_cutoff) == 1L, mw_cutoff >= 0)
+  ## `mw_sets` and `mw_cutoff` belonged to the multivalued-treatment MW, which is now KR with sets = "learned".
+  if (!is.null(mw_sets)) stop("`mw_sets` is defunct: condition = \"MW\" needs a binary treatment; use condition = \"KR\" with sets = \"learned\" for a multivalued treatment.", call. = FALSE)
+  if (!is.null(mw_cutoff)) {
+    warning("`mw_cutoff` is deprecated; use `set_cutoff`.", call. = FALSE)
+    set_cutoff <- mw_cutoff
+  }
+  stopifnot(is.numeric(set_cutoff), length(set_cutoff) == 1L, set_cutoff >= 0)
+  mw_cutoff <- set_cutoff
   condition=match.arg(condition,c("simple","KR","MW","AHS","all"),several.ok=TRUE)
   if ("all" %in% condition) {
     condition=c("simple","KR","MW","AHS")
   }
+  ## sets = "learned": outcome sets are learned on the training half, so the outcome is not discretized.
+  learned_kr <- ("KR" %in% condition) && identical(sets, "learned")
+  ## Experimental: also test the outflow side 1{D > m} + 1{D = m} 1{ghat < -cutoff} at every treatment value above the lowest.
+  learned_two <- learned_kr && isTRUE(ivt_getOption("ivtest.learned_two_sided"))
   if (slack_on && !identical(condition, "KR")) {
     stop("`Dcut.slack` is only used by condition = \"KR\"; run other conditions in a separate call.", call. = FALSE)
   }
@@ -1155,6 +1169,9 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   if (is.null(select)) select <- setdiff(select_default, if (is.null(pool_input)) character() else pool)
   select <- intersect(select, pool_vocab)
 
+  ## Default: the first-stage conditions are in, except with sets = "learned", where the learned set at each value is the
+  ## minimizer over all sets and so implies them in the population.
+  if (is.null(include.firststage)) include.firststage <- !identical(sets, "learned")
   if (!isTRUE(include.firststage) && !isFALSE(include.firststage)) {
     stop("`include.firststage` must be TRUE or FALSE.", call. = FALSE)
   }
@@ -1179,7 +1196,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     if (length(condition) > 1L) "condition",
     if (has_block) "block"
   )
-  local <- has_feat || length(intersect(select, possible_sel)) > 0L
+  local <- has_feat || learned_kr || length(intersect(select, possible_sel)) > 0L
   ## Without features there is no search to concentrate power, and pooling would only average the
   ## margin cells (diluting a violation in one of them): by default every cell is tested on its own.
   if (!has_feat && is.null(pool_input)) pool <- character()
@@ -1780,7 +1797,10 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   Ybincol <- NULL
   Ylookup <- NULL
   Ylabels <- NULL
-  if ("KR" %in% condition) { ##bin outcome(s)
+  binning_Y <- NULL
+  Ysup <- NULL
+  if (learned_kr && !is.null(kr_sums)) stop("`sets = \"learned\"` is not available with `kr_sums`.", call. = FALSE)
+  if ("KR" %in% condition && !learned_kr) { ##bin outcome(s)
     Ybincols <- paste0(Y, ".bin")
     for (k in seq_along(Y)) {
       data <- bin_col(data, Y[k], spec_Y, wvar, Ybincols[k], "Ycut")
@@ -1821,11 +1841,9 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ## binarize_var() overwrote J/K with post-binning bin counts) -- checking
   ## the post-binning counts here would let e.g. Zsubsets=2 mask a genuinely
   ## multivalued Z and defeat this guard entirely.
-  ## Multivalued D with MW: endpoint rows are the pointwise MW sign
-  ## restrictions; interior rows use outcome sets learned on the training
-  ## half (mw_sets = "datadriven"). Both need the local forest search, which MW always runs.
-  if (J_true>2&("MW" %in% condition)&isTRUE(linearD)) {
-    stop("condition = \"MW\" with a multivalued treatment is not compatible with linearD = TRUE.", call. = FALSE)
+  ## MW is defined for a binary treatment only.
+  if (J > 2L && ("MW" %in% condition)) {
+    stop("condition = \"MW\" needs a binary treatment (D has ", J, " values here); use condition = \"KR\" with sets = \"learned\" for a multivalued treatment.", call. = FALSE)
   }
   if (J_true>2&("AHS" %in% condition)) {
     stop(
@@ -1835,16 +1853,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       call. = FALSE
     )
   }
-  if (has_FE&("MW" %in% condition)) {
-    stop(
-      "condition = \"MW\" does not support fixed effects in `fml`. MW's Q ",
-      "statistic uses Z.hat directly as a propensity weight with no AIPW/FWL ",
-      "orthogonalization; with FE present, Z.hat is unreliable in exactly ",
-      "the way that machinery exists to protect against for the other ",
-      "conditions. Drop the FE term from `fml`, or use \"simple\", \"KR\", ",
-      "or \"AHS\" instead.",
-      call. = FALSE
-    )
+  ## MW with a binary instrument, parametric nuisances and target = "overlap": the IPW score times its overlap weight
+  ## e(1-e) is (pseudo-outcome) x (Z - e), which never divides by e. It is computed in that form, so that e needs no
+  ## clipping and may fall outside [0,1], as a linear model's predictions can. This is the only form of MW that allows
+  ## fixed effects. It is valid if the model of E[Z|X] is correct.
+  mw_fwl <- "MW" %in% condition && isTRUE(parametric) && identical(target, "overlap") && K_true == 2L
+  if (has_FE && "MW" %in% condition && !mw_fwl) {
+    stop("With fixed effects, condition = \"MW\" needs a binary instrument, `parametric = TRUE` and ",
+         "`target = \"overlap\"`; the inverse probability weighted score is not reliable with fixed effects.",
+         call. = FALSE)
   }
   ## With a binary treatment, a binary instrument, the simple condition and nothing to search over
   ## (no covariates in `fml.C`), the test is just the global first-stage estimate (no split, no
@@ -2356,7 +2373,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   if ("unit_pos__" %in% names(data)) data[, unit_pos__ := NULL]
 
   ##RESIDUALIZE Y in stacked data if testing MW or AHS and using Y.res=TRUE
-  if (any(condition %in% c("MW", "AHS")) && isTRUE(Y.res)) {
+  if ((any(condition %in% c("MW", "AHS")) || learned_kr) && isTRUE(Y.res)) {
 
     ## With several outcomes each Y is residualized separately; all residuals
     ## then enter the forest/Q.hat as regressors.
@@ -2734,54 +2751,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
 
   # MW
   if ("MW" %in% condition) {
-    ## MW+FE is disallowed by the has_FE/"MW" %in% condition guard earlier
-    ## in this function, so os_res is guaranteed to have been computed by
-    ## the time this code runs -- check explicitly rather than relying on
-    ## that guard staying in sync with this code across future edits (unlike
-    ## simple/AHS/KR, MW has no has_FE fallback of its own, since it can
-    ## never legitimately reach this point with has_FE = TRUE).
-    if (has_FE || !exists("os_res")) {
-      stop(
-        "Internal error: MW margin rows require `os_res`, but it was not ",
-        "computed (has_FE should have been disallowed for condition = \"MW\" ",
-        "earlier).",
-        call. = FALSE
-      )
+    ## Under fixed effects there is no one-sided screen (`os_res`), as for "KR": every cell is tested.
+    if (!has_FE && !exists("os_res")) {
+      stop("Internal error: MW margin rows require `os_res`, but it was not computed.", call. = FALSE)
     }
 
-    if (J > 2L) {
-      ## Multivalued D. One row per (zmargin, block, dval, equation), with
-      ## equation = 0 the inflow side and equation = 1 the outflow side:
-      ##   dval = dmin: inflow only  (sign restriction g_dmin <= 0)
-      ##   dval = dmax: outflow only (sign restriction g_dmax >= 0)
-      ##   interior   : both sides (budget bounds, learned outcome sets)
-      ## The other side at an endpoint is implied by the first stage. The
-      ## one-sided screen is not used to drop MW rows here; cells without
-      ## variation are dropped by the usual bad-cell screen on Q.
-      tmp <- unique(os_res$exact[, .SD, .SDcols = intersect(c("zmargin", "dval", "block"), names(os_res$exact))])
-      if (K == 2L && "zmargin" %in% names(tmp)) tmp[, zmargin := NULL]
-      tmp <- unique(tmp)
-
-      grp <- if ("block" %in% names(tmp)) "block" else NULL
-      tmp[, `:=`(dmin__ = min(dval), dmax__ = max(dval)), by = grp]
-      tmp <- tmp[, .(equation = 0:1), by = names(tmp)]
-      ## endpoints: inflow side only at dmin, outflow side only at dmax
-      tmp <- tmp[
-        !((dval == dmin__ & equation == 1L) | (dval == dmax__ & equation == 0L))
-      ]
-      ## mw_sets = "endpoints": drop interior values
-      if (mw_sets == "endpoints") tmp <- tmp[dval == dmin__ | dval == dmax__]
-      tmp[, c("dmin__", "dmax__") := NULL]
-      tmp[, condition := "MW"]
-
-      if (nrow(tmp) == 0L) {
-        stop("No MW rows to test.", call. = FALSE)
-      }
-      idx_blocks[["MW"]] <- tmp
-    } else {
+    {
 
     ## All cells, including one-sided ones: there only one equation is trivial.
-    tmp <- os_res$threshold
+    tmp <- if (has_FE) per_block(function(b) data.table::data.table(direction = "")) else os_res$threshold
 
     keep <- intersect(c("zmargin", "dmargin", "direction", "block"), names(tmp))
     tmp <- tmp[, ..keep]
@@ -2862,6 +2840,16 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     ## The sets A for the support (Dsup, Ysup) of one problem; with `block` it is
     ## run once per block on that block's own supports.
     make_A_idx <- function(Dsup, Ysup) {
+    if (learned_kr) {
+      ## One learned set per treatment value (see the KR Q block): `learned` builds Q from the row's own-half
+      ## out-of-bag set, `learned_test` from the opposite half's, for the held-out stage; `fs` is the full-outcome-set
+      ## first-stage row.
+      return(data.table::rbindlist(lapply(Dsup, function(dv) {
+        yv <- c("learned", "learned_test", if (learned_two && dv != min(Dsup)) c("learned_out", "learned_out_test"),
+                if (include.firststage && dv != max(Dsup)) "fs")
+        data.table::data.table(dval = dv, yval = yv, Avals = rep(list(NA_integer_), length(yv)))
+      })))
+    }
     L <- length(Ysup)
     A_specs <- list()
 
@@ -2920,13 +2908,24 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     data.table::rbindlist(A_specs, use.names = TRUE, fill = TRUE)
     } ## end make_A_idx()
 
-    if (!include.firststage && !"simple" %in% condition && is.null(kr_sums)) {
+    if (!include.firststage && !"simple" %in% condition && is.null(kr_sums) && !learned_kr) {
       kr_values <- if (has_block) {
         max(vapply(blk_vals, function(b) data.table::uniqueN(data[block == b][[Dbincol]]), integer(1L)))
       } else data.table::uniqueN(data[[Dbincol]])
       if (kr_values >= 4L) {
         warning("include.firststage = FALSE and `condition` does not contain \"simple\": with four or more treatment values ",
                 "the first stages at the interior thresholds are then not tested, and the KR conditions are not sharp.", call. = FALSE)
+      }
+    }
+
+    ## sets = "singletons" omits the interior sets that are neither a singleton nor the complement of one, which are
+    ## needed for sharpness with a multivalued treatment (an interior value) and four or more outcome values.
+    if (identical(sets, "singletons") && !learned_kr && is.null(kr_sums)) {
+      nuniq <- function(col) if (has_block) max(vapply(blk_vals, function(b) data.table::uniqueN(data[block == b][[col]]), integer(1L))) else data.table::uniqueN(data[[col]])
+      if (nuniq(Dbincol) >= 3L && nuniq(Ybincol) >= 4L) {
+        warning("sets = \"singletons\" with a multivalued treatment and four or more outcome values omits the interior sets that ",
+                "are neither a singleton nor the complement of one, so the KR conditions are not sharp; use sets = \"minimal\" (the default) ",
+                "or \"learned\" for a sharp test.", call. = FALSE)
       }
     }
 
@@ -2942,7 +2941,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     } else if (has_block) {
       A_idx <- data.table::rbindlist(lapply(blk_vals, function(b) {
         db <- data[block == b]
-        a <- make_A_idx(sort(unique(db[[Dbincol]])), sort(unique(db[[Ybincol]])))
+        a <- make_A_idx(sort(unique(db[[Dbincol]])), if (learned_kr) NULL else sort(unique(db[[Ybincol]])))
         if (nrow(a) > 0L) a[, block := b]
         a
       }), use.names = TRUE, fill = TRUE)
@@ -3164,8 +3163,6 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   is_linear_condition <- data[["condition"]] %in% linear_conditions
   is_MW <- data[["condition"]] == "MW"
   is_KR <- data[["condition"]] == "KR"
-  ## Interior multivalued-MW rows (learned outcome sets) -- see the MW Q block.
-  data[, mw_int__ := FALSE]
 
   if (!is.null(Dcol) && Dcol %in% names(data)) {
     Dvals__ <- sort(unique(stats::na.omit(data[[Dcol]])))
@@ -3254,7 +3251,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     ## other route through make_scores_vec()'s AIPW-branch clip/validation
     ## (simple/KR/AHS get that protection; MW previously had none at all).
     ## Apply the same hard-stop/clip-and-warn helper here.
-    data[
+    if (!mw_fwl) data[
       condition == "MW",
       (zhat) := validate_and_clip(
         get(zhat),
@@ -3264,22 +3261,37 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       )
     ]
 
-    ## Binary D (no dval): the original pointwise MW scores.
-    dval_mw__ <- if ("dval" %in% names(data)) data[["dval"]] else rep(NA_real_, nrow(data))
-    is_MW_bin <- is_MW & is.na(dval_mw__)
-    is_MW_mv  <- is_MW & !is.na(dval_mw__)
+    ## Binary D only: the pointwise MW scores.
+    is_MW_bin <- is_MW
 
     ## Scores are the plain IPW contrast ipw = Z/e - (1-Z)/(1-e) times a pseudo-outcome,
     ## so E[score | X, W] is the local (Z-induced) density change and `target` applies as
     ## for the other conditions: target = "all" averages the local effects with equal
     ## weights, target = "overlap" weights them by e(1-e) (see w_eff below).
-    ipw__ <- data[[Zcol]] / data[[zhat]] - (1 - data[[Zcol]]) / (1 - data[[zhat]])
+    ipw__ <- if (!mw_fwl) data[[Zcol]] / data[[zhat]] - (1 - data[[Zcol]]) / (1 - data[[zhat]])
+
+    ## mw_fwl: (Z - e), divided by the cell's mean squared instrument residual, a positive constant that puts the
+    ## estimate on the scale of the overlap-weighted contrast (the slope of the pseudo-outcome on Z).
+    if (mw_fwl) {
+      by_h <- unique(c("sample", margins))
+      dt_h <- data[, by_h, with = FALSE]
+      dt_h[, `:=`(
+        r_ = data[[Zcol]] - data[[zhat]],
+        w_ = if (!is.null(weight)) as.numeric(data[[weight]]) else 1,
+        mw_ = is_MW,
+        i_ = .I
+      )]
+      dt_h[!is.finite(w_) | w_ < 0 | !is.finite(r_), `:=`(w_ = 0, r_ = 0)]
+      nrm <- dt_h[mw_ == TRUE, .(v = ksum(w_ * r_^2) / ksum(w_), i_ = i_), by = by_h]
+      ipw__ <- rep(NA_real_, nrow(data))
+      ipw__[nrm$i_] <- (data[[Zcol]][nrm$i_] - data[[zhat]][nrm$i_]) / ifelse(is.finite(nrm$v) & nrm$v > 0, nrm$v, 1)
+    }
 
     ## Hajek: normalize each arm's inverse-probability weight to average 1
     ## within sample x margin cell (MW rows only), i.e.
     ## Z/(e*a1) - (1-Z)/((1-e)*a0). Cells with a non-positive normalizer keep
     ## the raw weights.
-    if (identical(stab_mode, "hajek")) {
+    if (!mw_fwl && identical(stab_mode, "hajek")) {
       by_h <- unique(c("sample", margins))
       dt_h <- data[, by_h, with = FALSE]
       dt_h[, `:=`(
@@ -3303,86 +3315,6 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       Q := (equation * get(Dcol) - (1 - equation) * (1 - get(Dcol))) * ipw__[is_MW_bin]
     ]
 
-    ## Multivalued D. Scores are pseudo-outcome times the IPW contrast, as above.
-    ## equation = 0: inflow side, equation = 1: outflow side.
-    ##   Endpoints (pointwise sign restrictions, W stays a forest feature):
-    ##     dmin, eq 0:  -1{D = dmin} ipw      (g_dmin <= 0)
-    ##     dmax, eq 1:   1{D = dmax} ipw      (g_dmax >= 0)
-    ##   Interior m (budget bounds; outcome sets learned on the training half):
-    ##     eq 0: Q = 1{D >= m} - 1{D = m} 1{ghat_m > 0},  score = Q ipw
-    ##     eq 1: Q = 1{D >  m} + 1{D = m} 1{ghat_m < 0},  score = Q ipw
-    ##   with ghat_m = E[1{D = m} ipw | W, X]. `Q` uses the row's own-half
-    ##   (out-of-bag) ghat for the sorting/search stage; `Q_test` uses ghat from
-    ##   the OPPOSITE half's forest, for the final held-out test.
-    data[, Q_test := NA_real_]
-
-    if (any(is_MW_mv)) {
-      by_blk <- if (has_block) "block" else NULL
-      data[, dmin_mw__ := min(get(Dcol), na.rm = TRUE), by = by_blk]
-      data[, dmax_mw__ := max(get(Dcol), na.rm = TRUE), by = by_blk]
-
-      is_end0 <- is_MW_mv & data[["equation"]] == 0 & data[["dval"]] == data[["dmin_mw__"]]
-      is_end1 <- is_MW_mv & data[["equation"]] == 1 & data[["dval"]] == data[["dmax_mw__"]]
-      is_int  <- is_MW_mv & !is_end0 & !is_end1
-
-      data[is_end0, Q := -as.numeric(get(Dcol) == dval) * ipw__[is_end0]]
-      data[is_end1, Q :=  as.numeric(get(Dcol) == dval) * ipw__[is_end1]]
-
-      if (any(is_int)) {
-        data[, mw_int__ := is_int]
-        data[, s_m__ := NA_real_]
-        data[is_int, s_m__ := as.numeric(get(Dcol) == dval) * ipw__[is_int]]
-
-        ## One ghat_m forest per (m, zmargin, block), shared by both sides:
-        ## fit on the inflow rows, plus outflow rows with no inflow counterpart.
-        keycols <- intersect(c("id_", "dval", "zmargin", "block"), names(data))
-        kk <- do.call(paste, c(lapply(keycols, function(cc) data[[cc]]), sep = "\r"))
-        rows0 <- which(is_int & data[["equation"]] == 0)
-        rows1 <- which(is_int & data[["equation"]] == 1)
-        m1 <- match(kk[rows1], kk[rows0])
-        rows_fit <- c(rows0, rows1[is.na(m1)])
-
-        fit_models(
-          DT = data,
-          i = rows_fit,
-          forest_type = "regression",
-          y_name = "s_m__",
-          x_names = null_if_empty(c(X_forest, y_name_rhs)),
-          folds = if ("C" %in% crossfit) foldname else NULL,
-          margins = margins,
-          weight_name = weight,
-          cluster_name = cluster,
-          forest_opts = forest_args(2000L, Cparameters),
-          shrink = FALSE
-        )
-
-        data[, `:=`(ghat_own__ = NA_real_, ghat_opp__ = NA_real_)]
-        data.table::set(data, i = rows_fit, j = "ghat_own__", value = data[["pred"]][rows_fit])
-        data.table::set(data, i = rows_fit, j = "ghat_opp__", value = data[["pred_o"]][rows_fit])
-        if (length(rows1) > 0L) {
-          ok1 <- !is.na(m1)
-          data.table::set(data, i = rows1[ok1], j = "ghat_own__", value = data[["ghat_own__"]][rows0][m1[ok1]])
-          data.table::set(data, i = rows1[ok1], j = "ghat_opp__", value = data[["ghat_opp__"]][rows0][m1[ok1]])
-        }
-
-        mw_Q <- function(g) {
-          Dv <- data[[Dcol]]
-          dv <- data[["dval"]]
-          ## inflow vs outflow pseudo-outcome
-          q_in  <- as.numeric(Dv >= dv) - as.numeric(Dv == dv) * as.numeric(g > mw_cutoff)
-          q_out <- as.numeric(Dv >  dv) + as.numeric(Dv == dv) * as.numeric(g < -mw_cutoff)
-          q01 <- ifelse(data[["equation"]] == 0, q_in, q_out)
-          ## MW is IPW (singly robust) throughout, whatever `doubly.robust` is:
-          ## the score is the pseudo-outcome times the IPW contrast, as for the endpoints.
-          q01 * ipw__
-        }
-        q_own__  <- mw_Q(data[["ghat_own__"]])
-        q_test__ <- mw_Q(data[["ghat_opp__"]])
-        data.table::set(data, i = which(is_int), j = "Q", value = q_own__[is_int])
-        data.table::set(data, i = which(is_int), j = "Q_test", value = q_test__[is_int])
-      }
-      data[, c("dmin_mw__", "dmax_mw__") := NULL]
-    }
   }
 
   # ---------------- KR ----------------
@@ -3398,7 +3330,83 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     data[, dmin__ := min(get(Dcol), na.rm = TRUE), by = eval(if (has_block) "block")]
     kr_by <- c("dval", "yval", if (has_block) "block")
 
-    if (!is.null(kr_sums)) {
+    if (learned_kr) {
+      ## sets = "learned": for each treatment value m the outcome set is A_m = {ghat_m(Y, X) > mw_cutoff}, where
+      ## ghat_m(y, x) estimates the Z-induced change in the mass at (D = m, Y = y) given x: a regression forest of
+      ## 1{D = m} (Z - e)/v on (Y, X), fitted within each sample half. Q is the usual KR pseudo-outcome with 1{Y in A}
+      ## replaced by 1{ghat > cutoff}. Rows `learned` use the row's own-half out-of-bag ghat (sorting/search stage),
+      ## rows `learned_test` the opposite half's ghat (held-out stage); `fs` is the first stage (full set). Any
+      ## set learned on the other half gives a valid KR moment, so ghat only affects power.
+      e_ <- as.numeric(data[[zhat]]); z_ <- as.numeric(data[[Zcol]])
+      v_pt <- e_ * (1 - e_)
+      if (has_FE || any(!is.finite(v_pt) | e_ <= 0 | e_ >= 1)) {
+        by_v <- unique(c("sample", margins))
+        dv_ <- data[, by_v, with = FALSE]
+        dv_[, r2_ := (z_ - e_)^2]
+        v_pt <- dv_[, r2_ := mean(r2_[is.finite(r2_)]), by = by_v][["r2_"]]
+      }
+      ipw_kr <- (z_ - e_) / pmax(v_pt, 0.01)
+      ## experimental (sim): under target = "overlap" regress the undivided instrument residual
+      if (identical(target, "overlap") && isTRUE(ivt_getOption("ivtest.learned_overlap_target"))) ipw_kr <- z_ - e_
+
+      i_lrn <- which(data$condition == "KR" & data$yval == "learned")
+      i_tst <- which(data$condition == "KR" & data$yval == "learned_test")
+      data[, s_m__ := NA_real_]
+      ## experimental (sim): pool the target over the treatment values within `w` ranks of m (smooths g_m across thin cells;
+      ## the set stays valid, only its estimate changes)
+      w_pool <- as.integer(ivt_getOption("ivtest.learned_window", 0L))
+      if (w_pool > 0L) {
+        rk_D <- match(data[[Dcol]][i_lrn], Dsup); rk_m <- match(data$dval[i_lrn], Dsup)
+        s_ind <- as.numeric(abs(rk_D - rk_m) <= w_pool)
+      } else s_ind <- as.numeric(data[[Dcol]][i_lrn] == data$dval[i_lrn])
+      data.table::set(data, i = i_lrn, j = "s_m__", value = s_ind * ipw_kr[i_lrn])
+      ## experimental (sim): one forest per margin cell with the treatment value (its rank) as a feature, instead of
+      ## one forest per treatment value; the forest chooses where to pool neighbouring values. A unit appears once per
+      ## value, so its rows are clustered (own id unless the user clusters) to keep out-of-bag predictions honest.
+      stack_g <- isTRUE(ivt_getOption("ivtest.learned_stack"))
+      if (stack_g) {
+        data[, dval_rk__ := match(dval, Dsup)]
+        if (is.null(cluster)) data[, cl_id__ := id_]
+      }
+      fit_models(
+        DT = data,
+        i = i_lrn,
+        forest_type = "regression",
+        y_name = "s_m__",
+        x_names = null_if_empty(c(X_forest, y_name_rhs, if (stack_g) "dval_rk__")),
+        folds = if ("C" %in% crossfit) foldname else NULL,
+        margins = if (stack_g) setdiff(margins, c("dval", "yval")) else margins,
+        weight_name = weight,
+        cluster_name = if (stack_g && is.null(cluster)) "cl_id__" else cluster,
+        forest_opts = forest_args(2000L, Gparameters),
+        shrink = FALSE
+      )
+      if (stack_g) data[, c("dval_rk__", if (is.null(cluster)) "cl_id__") := NULL]
+      g_ <- rep(NA_real_, nrow(data))
+      g_[i_lrn] <- data[["pred"]][i_lrn]
+      keycols <- intersect(c("id_", "dval", "zmargin", "block"), names(data))
+      kk <- do.call(paste, c(lapply(keycols, function(cc) data[[cc]]), sep = "\r"))
+      g_[i_tst] <- data[["pred_o"]][i_lrn][match(kk[i_tst], kk[i_lrn])]
+      data[, s_m__ := NULL]
+
+      Dv <- data[[Dcol]]; dvv <- data[["dval"]]
+      inset <- as.numeric(g_ > mw_cutoff)
+      q_set <- ifelse(dvv == data$dmin__, -as.numeric(Dv == dvv) * inset,
+                      as.numeric(Dv >= dvv) - as.numeric(Dv == dvv) * inset)
+      q_out <- as.numeric(Dv > dvv) + as.numeric(Dv == dvv) * as.numeric(g_ < -mw_cutoff)
+      if (learned_two) {
+        i_out <- which(data$condition == "KR" & data$yval == "learned_out")
+        i_outt <- which(data$condition == "KR" & data$yval == "learned_out_test")
+        g_[i_out] <- g_[i_lrn][match(kk[i_out], kk[i_lrn])]
+        g_[i_outt] <- g_[i_tst][match(kk[i_outt], kk[i_tst])]
+        q_out <- as.numeric(Dv > dvv) + as.numeric(Dv == dvv) * as.numeric(g_ < -mw_cutoff)
+        data.table::set(data, i = c(i_out, i_outt), j = "Q", value = q_out[c(i_out, i_outt)])
+      }
+      q_fs <- ifelse(dvv == data$dmin__, -as.numeric(Dv == dvv), as.numeric(Dv > dvv))
+      data.table::set(data, i = c(i_lrn, i_tst), j = "Q", value = q_set[c(i_lrn, i_tst)])
+      i_fs <- which(data$condition == "KR" & data$yval == "fs")
+      if (length(i_fs)) data.table::set(data, i = i_fs, j = "Q", value = q_fs[i_fs])
+    } else if (!is.null(kr_sums)) {
       ## summed cells (FSDY/FSSY): sum of the Q of two KR rows
       data[
         condition == "KR",
@@ -3426,7 +3434,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       ## First-stage rows (the set holds every outcome value) need no slack: the
       ## binned first stage is nonnegative under monotonicity in the reference bins.
       if (is.null(kr_sums)) {
-        data[condition == "KR", first_stage__ := all(get(Ycol) %in% Avals[[1L]]), by = kr_by]
+        if (learned_kr) data[, first_stage__ := (condition == "KR" & yval == "fs")]
+        else data[condition == "KR", first_stage__ := all(get(Ycol) %in% Avals[[1L]]), by = kr_by]
         data[condition == "KR" & first_stage__ == FALSE, Q := Q + dslack_S(D.ref__, dval, slack_lut)]
         data[, first_stage__ := NULL]
       } else {
@@ -3777,13 +3786,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     i_mw <- which(data$condition == "MW")
     data[i_mw, scores := Q]
 
-    ## Interior multivalued-D rows: W is absorbed into the learned set, so the
-    ## forest uses X only; the held-out stage uses scores_test (built from the
-    ## opposite half's ghat). Pointwise rows (binary D, endpoints) keep W as a
-    ## forest feature.
-    i_mw_int <- which(data$condition == "MW" & data$mw_int__)
-    if (length(i_mw_int) > 0L) data[i_mw_int, scores_test := Q_test]
-    i_mw_pt <- setdiff(i_mw, i_mw_int)
+    i_mw_pt <- i_mw
 
     if (testtype == "forest" && local) {
       if (length(i_mw_pt) > 0L) {
@@ -3793,27 +3796,6 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
           forest_type = "regression",
           y_name = "Q",
           x_names = null_if_empty(c(X_forest, y_name_rhs)),
-          folds = foldname,
-          margins = margins,
-          weight_name = weight,
-          cluster_name = cluster,
-          forest_opts = forest_args(2000L, Cparameters),
-          shrink = need_pvar,
-          progress_title = step_bar(lbl_C)
-        )
-      }
-      if (length(i_mw_int) > 0L) {
-        x_int <- X_forest
-        if (length(x_int) == 0L) {
-          data[, mw_const__ := 0]
-          x_int <- "mw_const__"
-        }
-        fit_models(
-          DT = data,
-          i = i_mw_int,
-          forest_type = "regression",
-          y_name = "Q",
-          x_names = x_int,
           folds = foldname,
           margins = margins,
           weight_name = weight,
@@ -3856,6 +3838,27 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ## for them -- see crv1_mean()'s recentering).
   ## ------------------------------------------------------------
 
+  ## sets = "learned": the held-out stage uses the scores (and outcome residuals) of the `learned_test` copy of each row,
+  ## built from the opposite half's ghat; the copies are then dropped (each half is the held-out half of the other direction).
+  if (learned_kr) {
+    keycols <- intersect(c("id_", "dval", "zmargin", "block"), names(data))
+    kk <- do.call(paste, c(lapply(keycols, function(cc) data[[cc]]), sep = "\r"))
+    data[, resid_outcome_test__ := NA_real_]
+    drop_rows <- integer()
+    for (own_nm in c("learned", "learned_out")) {
+      i_own <- which(data$condition == "KR" & data$yval == own_nm)
+      i_tst <- which(data$condition == "KR" & data$yval == paste0(own_nm, "_test"))
+      if (!length(i_own)) next
+      mt <- match(kk[i_own], kk[i_tst])
+      data.table::set(data, i = i_own, j = "scores_test", value = data[["scores"]][i_tst][mt])
+      if (".resid_outcome" %in% names(data)) {
+        data.table::set(data, i = i_own, j = "resid_outcome_test__", value = data[[".resid_outcome"]][i_tst][mt])
+      }
+      drop_rows <- c(drop_rows, i_tst)
+    }
+    if (length(drop_rows)) data <- data[-drop_rows]
+  }
+
   data[, w_eff := if (is.null(weight)) 1 else get(weight)]
 
   if ((identical(target, "overlap") || !isTRUE(doubly.robust)) && "scores_v" %in% names(data)) {
@@ -3865,7 +3868,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     ]
   }
 
-  if (identical(target, "overlap") && any(data$condition == "MW")) {
+  if (!mw_fwl && identical(target, "overlap") && any(data$condition == "MW")) {
     data[condition == "MW", w_eff := w_eff * get(zhat) * (1 - get(zhat))]
   }
 
@@ -4093,6 +4096,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     ee__ <- pmin(pmax(as.numeric(data[[zhat]]), aipw.clip), 1 - aipw.clip)
     data[, .armw := data.table::fifelse(.arm == 1L, 1 / ee__, 1 / (1 - ee__))]
     if (identical(target, "overlap")) data[use_centered_test == TRUE, .armw := 1]
+    if (mw_fwl) data[condition == "MW", `:=`(.arm = NA_integer_, .armw = 1)]
     arm_arg <- ".arm"
     armw_arg <- ".armw"
   }
@@ -4120,7 +4124,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   }
 
   if (!local) res=global_test(data,cluster=cluster,weight="w_eff",scores="scores",margins=margins,pool=poolmargins,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,return_infl=want_joint)
-  if (local && "forest" == testtype) res=forest_test(data,cluster=cluster,weight="w_eff",scores_test=if ("scores_test" %in% names(data)) "scores_test" else NULL,sort_pred=pred_arg,sort_pred_o=pred_o_arg,minsize=minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,x_names=X_forest,pool=poolmargins,select=selectmargins,gridpoints=gridpoints,margins=margins,screen=screen,alpha=alpha,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,defer_selection=defer_selection)
+  if (local && "forest" == testtype) res=forest_test(data,cluster=cluster,weight="w_eff",scores_test=if ("scores_test" %in% names(data)) "scores_test" else NULL,resid_outcome_test=if (learned_kr) "resid_outcome_test__" else NULL,sort_pred=pred_arg,sort_pred_o=pred_o_arg,minsize=minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,x_names=X_forest,pool=poolmargins,select=selectmargins,gridpoints=gridpoints,margins=margins,screen=screen,alpha=alpha,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,defer_selection=defer_selection)
   if (local && "CART" == testtype) res=CART_test(data, x_names=X_forest,margins=margins,weight="w_eff",cp = cp,maxrankcp = maxrankcp,alpha = alpha,prune = prune,  minsize = minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,screen=screen,cluster=cluster,select=selectmargins,rpart_options=Rparameters,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,tau=tau_arg,v=v_arg,defer_selection=defer_selection)
 
   ## Residuals per unit and block for the joint first stage without instrument controls (see joint_ols()).
@@ -4157,7 +4161,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     ## list column Avals, which is determined by yval). zmargin stays stacked inside a
     ## block (Z.hat was estimated per zmargin above), restricted to the zmargins that
     ## are valid for the block.
-    block_cols <- setdiff(names(margin_index), c("zmargin", "Avals"))
+    ## With learned sets the rows of one treatment value (set, held-out copy, first stage) share ghat, so they stay in one block.
+    block_cols <- setdiff(names(margin_index), c("zmargin", "Avals", if (learned_kr) "yval"))
     margin_index[, block__ := if (length(block_cols) > 0L) .GRP else 1L, by = eval(if (length(block_cols) > 0L) block_cols else NULL)]
     block_ids <- sort(unique(margin_index$block__))
 
@@ -4414,7 +4419,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       check = overlap.check,
       level = level_out),
     fe.iteration = if (length(fe_log)) data.table::rbindlist(fe_log) else NULL,
-    margins = margin_index[, setdiff(names(margin_index), "Avals"), with = FALSE],
+    margins = (if (learned_kr) margin_index[is.na(yval) | !grepl("_test$", yval)] else margin_index)[, setdiff(names(margin_index), "Avals"), with = FALSE],
     Ylookup = Ylookup,
     binning = c(if (need_binarized_Z) list(Z = binning_Z),
                 if (need_binarized_D) list(D = binning_D),

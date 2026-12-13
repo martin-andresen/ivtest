@@ -28,9 +28,9 @@ ivtest(
   gridtypeD = "equisized",
   gridtypeZ = "equisized",
   stratify = TRUE,
-  sets = c("minimal", "all", "singletons"),
+  sets = c("minimal", "all", "singletons", "learned"),
   joint = NULL,
-  include.firststage = TRUE,
+  include.firststage = NULL,
   Ysubsets = 4L,
   Dsubsets = 4L,
   Zsubsets = 4L,
@@ -39,7 +39,7 @@ ivtest(
   Ycut = NULL,
   Zcontrol = TRUE,
   .z_by_block = FALSE,
-  Y.res = TRUE,
+  Y.res = FALSE,
   C.features = c("raw", "residualized", "both"),
   testtype = "forest",
   fe_rank_conservative = TRUE,
@@ -68,8 +68,9 @@ ivtest(
   kr_sums = NULL,
   Dcut.slack = NULL,
   .Dref = NULL,
-  mw_sets = c("datadriven", "endpoints"),
-  mw_cutoff = 0,
+  mw_sets = NULL,
+  mw_cutoff = NULL,
+  set_cutoff = 0,
   progress = interactive(),
   cp = 0,
   maxrankcp = 10L,
@@ -83,6 +84,7 @@ ivtest(
   Qparameters = list(),
   Cparameters = list(),
   Sparameters = list(),
+  Gparameters = list(),
   grfparameters = list(),
   Zlevel = NULL,
   FE.method = c("demean", "iterate"),
@@ -226,11 +228,11 @@ unreliable (it over-rejects), so neither is considered. Replaces the former row 
 \code{Zcut}. \code{Dsubsets = K} with \code{gridtypeD = g} is \code{Dcut = "g:K"}. Passing one of them gives a
 warning (once per session), and passing it together with the new argument is an error.}
 
-\item{sets}{Character, \code{"minimal"} (the default), \code{"all"} or \code{"singletons"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.}
+\item{sets}{Character, \code{"minimal"} (the default), \code{"all"}, \code{"singletons"} or \code{"learned"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"learned"} uses one set per treatment value, learned from the data on the training half, so the outcome is not discretized (\code{Ycut}, \code{Ysubsets} and \code{gridtypeY} are not used) and the number of conditions is J (plus J-1 first-stage conditions with \code{include.firststage = TRUE}, not the default here), independent of the number of outcome values. The set at treatment value m is the set of (Y, X) where a regression forest estimates the instrument-induced change in the mass at (D = m, Y) to be positive (above \code{set_cutoff}); it is estimated within each sample half, used out of bag on the training half and applied to the other half for the held-out test. Any such set gives a valid condition, so the quality of the estimate only affects power. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. At the lowest and highest treatment value the extra sets of \code{"all"} (unions of outcome values) add nothing in the population, since the conditions are additive over outcome values there, but can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for). \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.}
 
 \item{joint}{Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.}
 
-\item{include.firststage}{Logical, default TRUE. Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.}
+\item{include.firststage}{Logical, default TRUE, except FALSE with \code{sets = "learned"} (the learned set at each treatment value minimizes the condition over all sets, so the first stages are implied in the population, and in the simulations leaving them out lost no power). Only for \code{condition = "KR"}: whether the KR conditions include the first-stage condition at every treatment threshold, that is, the set A holding all outcome values, at every treatment value but the highest (the full set at value m gives the first stage at the next threshold). Each threshold then enters exactly once, whatever \code{joint} and the number of treatment values. The first and last of these are implied by the other KR conditions, the interior ones (four or more treatment values) are not: with FALSE, KR holds no first-stage condition and is not sharp with four or more treatment values unless they are tested through \code{"simple"}. Combining \code{"simple"} and \code{"KR"} with TRUE tests the first stages twice and gives a warning. These rows get no \code{Dcut.slack} term, since a first stage of the binned treatment needs none.}
 
 \item{Zcut, Dcut, Ycut}{How the instrument, the treatment and (for \code{"KR"}) the outcome are discretized
 before stacking. Each is \code{NULL} (default: \code{"equisized:4"}), \code{"none"} (use the variable as it
@@ -286,7 +288,7 @@ binarize D outside \code{ivtest()} for that. With \code{block}, D and Y may not 
 
 \item{.z_by_block}{Internal; set by \code{ivtest()} when it stacks several instruments. Do not use.}
 
-\item{Y.res}{Logical; if \code{TRUE}, outcomes are residualized from X before tests that use
+\item{Y.res}{Logical, default \code{FALSE}; if \code{TRUE}, outcomes are residualized from X before tests that use
 outcome on the right hand side \code{MW,AHS}.}
 
 \item{C.features}{With fixed effects, what the causal forest and the subgroup search split on: \code{"raw"} (default), the covariates as they are, so that cutoffs and \code{Xmeans} are in the units of the data; \code{"residualized"}, the covariates residualized on the fixed effects (position within the fixed-effect cells), except terms built from fixed-effect variables only and covariates the fixed effects absorb (e.g. a state characteristic with state fixed effects), which enter as they are; \code{"both"}, each covariate raw and, unless absorbed, also residualized (named \code{<name>.res}). It affects only which subsets are searched: the score-variance model uses residualized covariates in every case, and the nuisances of Z and Q do under \code{FE.method = "demean"} (see there). Without fixed effects the three are the same.}
@@ -504,6 +506,10 @@ reference bins. The reference intervals and the lowest and highest reference cod
 
 \item{.Dref}{Internal: the reference codes of \code{Dcut.slack}, passed on by the call for several instruments.}
 
+\item{mw_cutoff, mw_sets}{Deprecated. They belonged to the multivalued-treatment version of \code{condition = "MW"}, which is replaced by \code{condition = "KR"} with \code{sets = "learned"}; \code{mw_cutoff} is the old name of \code{set_cutoff}, and \code{mw_sets} is an error if set.}
+
+\item{set_cutoff}{Nonnegative number, default 0. With \code{sets = "learned"}: the learned set at each treatment value contains the (Y, X) where the estimated instrument-induced mass change exceeds this cutoff. \code{mw_cutoff} is a deprecated name.}
+
 \item{progress}{Logical, default \code{interactive()}. Show text progress bars for the time-consuming steps. With
 \code{stack = TRUE} there is one bar per step (titled like the entries of \code{$time}): the nuisance fits and the
 causal forests, each running over margin cells and sample halves (the Z step only with a multivalued instrument).
@@ -524,17 +530,18 @@ score-variance forest is fitted by default (see \code{priority.var}).
 Nuisance fragility that can arise under \code{parametric=TRUE} (e.g. a linear-probability-model propensity falling outside \eqn{[0,1]}) is caught at score-construction time by the validity checks
 described under \code{aipw.clip}.}
 
-\item{Zparameters, Yparameters, Qparameters, Cparameters, Sparameters, Rparameters}{Named lists of
+\item{Zparameters, Yparameters, Qparameters, Cparameters, Sparameters, Gparameters, Rparameters}{Named lists of
 additional arguments passed to the underlying estimation routines for different
 nuisance or target models. See regression_forest, causal_forest, feols and rpart for for details.
 Unless \code{num.trees} is supplied, the nuisance forests (\code{Zparameters}, \code{Yparameters},
 \code{Qparameters}, \code{Sparameters}) use 500 trees and the causal/outcome forests (\code{Cparameters}) use 2000.
 If \code{Sparameters} is empty, the score-variance forest of \code{priority} uses \code{Cparameters} (so it must then
-only contain arguments \code{regression_forest} accepts).}
+only contain arguments \code{regression_forest} accepts). \code{Gparameters} is for the regression forest of the learned
+sets (\code{sets = "learned"}, 2000 trees by default); it does not fall back to \code{Cparameters}.}
 
 \item{grfparameters}{Named list of arguments for every \pkg{grf} forest, e.g. \code{list(num.threads = 16)}. An
 argument set in a forest's own list (\code{Zparameters}, \code{Yparameters}, \code{Qparameters}, \code{Cparameters},
-\code{Sparameters}) takes precedence, argument by argument, and \code{num.trees} here replaces both defaults.
+\code{Sparameters}, \code{Gparameters}) takes precedence, argument by argument, and \code{num.trees} here replaces both defaults.
 It is not passed to \pkg{fixest} or \pkg{rpart}, so it has no effect on parametric nuisance models or the CART
 search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
 forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
@@ -675,10 +682,11 @@ Consider a multivalued instrument with K values, a multivalued treatment with J 
   thrown otherwise. There are a total of (K-1) such conditions.
   \item \code{condition = "MW"} tests the sharp conditions from Mourifie and Wan (2017), which test monotonicity
   and exclusion conditional on instrument validity. A multivalued instrument is handled by stacking adjacent
-  contrasts (see \code{zmargin}), each of which is a binary-instrument MW problem. A multivalued treatment is allowed: the endpoint treatment values give the pointwise MW sign restrictions, and the interior
-  values use outcome sets learned on the training half (\code{mw_sets = "datadriven"}; \code{"endpoints"} drops
-  interior values). \code{fml} may not include fixed effects (MW's Q statistic uses Z.hat directly as a propensity
-  weight, with no AIPW/FWL orthogonalization protecting it), and \code{linearZ}/\code{linearD} are disallowed because
+  contrasts (see \code{zmargin}), each of which is a binary-instrument MW problem. MW needs a binary treatment (an error otherwise); for a multivalued treatment use \code{condition = "KR"} with \code{sets = "learned"}. With a binary instrument, \code{parametric = TRUE} and \code{target = "overlap"}, the score is
+  computed as the pseudo-outcome times \eqn{Z - e}, which never divides by the propensity \eqn{e}: \eqn{e} is not
+  clipped, may fall outside [0,1], and \code{fml} may include fixed effects. This is singly robust: it requires a
+  correct model of \eqn{E[Z|X]}. In all other cases the score is inverse probability weighted and \code{fml} may not
+  include fixed effects. \code{linearZ}/\code{linearD} are disallowed because
   the MW moment conditions are always indicator-based, never slope-based. \code{"KR"} localizes in the outcome through
   margin cells (the sets A) and in \code{X} through the subgroup search, and \code{"simple"} has no outcome (it localizes
   in \code{X} only). Unlike these, \code{"MW"} and \code{"AHS"} have no outcome cells: \code{Y} (if any) and \code{X} are both

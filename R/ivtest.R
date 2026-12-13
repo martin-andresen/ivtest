@@ -2784,7 +2784,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       bl_ <- intersect("block", names(tmp))
       ## A block with a binary treatment has no dval (NA after the stacking of the blocks): both equations, as for binary D.
       tmp[, `:=`(dtop__ = suppressWarnings(max(dval, na.rm = TRUE)), dbot__ = suppressWarnings(min(dval, na.rm = TRUE))),
-          by = if (length(bl_)) bl_]
+          by = eval(if (length(bl_)) bl_)]
       tmp <- data.table::rbindlist(list(
         tmp[is.na(dval) | dval == dtop__][, equation := 1L],
         tmp[is.na(dval) | dval == dbot__][, equation := 0L]

@@ -4182,11 +4182,26 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ################ RUN: stacked (once) or block by block #####################
   if (stack) {
 
-    blk <- run_block(data, margin_index)
-    res <- blk$res
-    margin_index <- blk$margin_index
-    margins <- blk$margins
-    time <- blk$time
+    blk <- tryCatch(
+      run_block(data, margin_index),
+      ivtest_empty_block = function(e) {
+        if (!learned_kr) stop(e)
+        ## sets = "learned": every learned set is empty (lowest treatment value) or full (highest), so each condition holds
+        ## trivially and Q is constant in every cell. That is no evidence of a violation, not an identification problem.
+        warning("sets = \"learned\": no violating set was learned (every learned set is empty or full, so every condition ",
+                "holds trivially); returning p = 1.", call. = FALSE)
+        NULL
+      }
+    )
+    if (is.null(blk)) {
+      res <- list(results = data.table::data.table(train = FALSE, estimate = 0, se = NA_real_, t = NA_real_,
+                                                   p.raw = 1, relevant = 1L))
+    } else {
+      res <- blk$res
+      margin_index <- blk$margin_index
+      margins <- blk$margins
+      time <- blk$time
+    }
 
   } else {
 

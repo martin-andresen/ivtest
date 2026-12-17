@@ -74,6 +74,7 @@ montest(
   mw_sets = NULL,
   mw_cutoff = NULL,
   set_cutoff = 0,
+  set_quantiles = NULL,
   progress = interactive(),
   cp = 0,
   maxrankcp = 10L,

@@ -1,5 +1,7 @@
 # ivtest (development version)
 
+* Added: `set_quantiles` for `sets = "learned"`: cuts the learned sets at a quantile of the positive (and, for the outflow side, negative) estimated mass changes, so the cutoff is scale free. Several levels are selected over on the training half. With a positive quantile or `set_cutoff`, interior treatment values also get an outflow condition, and at a positive cutoff the highest value uses the outflow form. **Results change** for calls with `set_cutoff > 0`.
+
 * Added: `ivtest()` warns when `condition = "KR"` with `sets = "singletons"` is not sharp: a multivalued treatment (three or more values) with four or more outcome values. (The existing warning for `include.firststage = FALSE` without `"simple"` and four or more treatment values stays.) Results do not change.
 
 * Added: `Gparameters` in `ivtest()`: arguments for the regression forest that learns the sets of `sets = "learned"` (2000 trees by default; before it used `Cparameters`, which are meant for the causal forest). `grfparameters` applies as for the other forests. Results change only for `sets = "learned"` calls that set `Cparameters`.

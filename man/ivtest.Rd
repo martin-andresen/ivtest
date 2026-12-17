@@ -71,6 +71,7 @@ ivtest(
   mw_sets = NULL,
   mw_cutoff = NULL,
   set_cutoff = 0,
+  set_quantiles = NULL,
   progress = interactive(),
   cp = 0,
   maxrankcp = 10L,
@@ -249,7 +250,10 @@ Only \code{"equisized:K"} uses the weights. The bins and their intervals are ret
 the binned variable). Conditions that need a binary treatment (\code{"AHS"}) or restrict a multivalued one still
 check the variable before binning, so cutting a three-valued D to two values does not make \code{"AHS"} run:
 binarize D outside \code{ivtest()} for that. With \code{block}, D and Y may not need binning
-(\code{"none"} or a count at least as large as the number of distinct values).}
+(\code{"none"} or a count at least as large as the number of distinct values).
+With \code{"equisized:K"} or \code{"equidistant:K"} the cut points are computed from the full sample, that is
+from both sample halves, although everything else up to the final test is estimated within a half. They use only
+the variable's own distribution, so the effect on size should be negligible; give cut points to avoid it.}
 
 \item{Zcontrol}{Logical, default TRUE; used only with several instruments (\code{D ~ Z1 + Z2}). Each instrument
   is then tested as a separate block of one stacked problem (the block label is the instrument name) with the
@@ -509,6 +513,8 @@ reference bins. The reference intervals and the lowest and highest reference cod
 \item{mw_cutoff, mw_sets}{Deprecated. They belonged to the multivalued-treatment version of \code{condition = "MW"}, which is replaced by \code{condition = "KR"} with \code{sets = "learned"}; \code{mw_cutoff} is the old name of \code{set_cutoff}, and \code{mw_sets} is an error if set.}
 
 \item{set_cutoff}{Nonnegative number, default 0. With \code{sets = "learned"}: the learned set at each treatment value contains the (Y, X) where the estimated instrument-induced mass change exceeds this cutoff. \code{mw_cutoff} is a deprecated name.}
+
+\item{set_quantiles}{Numeric vector in [0, 1), default \code{NULL}. With \code{sets = "learned"}: scale-free alternative to \code{set_cutoff} (give one of the two). A level q cuts the learned sets at the q-quantile of the positive estimated mass changes (and, on the outflow side, of the absolute value of the negative ones), separately by treatment value, instrument margin and sample half; the held-out half uses the cutoff of the other half. With a positive level or cutoff, interior treatment values get a second condition for the outflow side. Several levels make the level a margin \code{"cutoff"} that is selected over on the training half. Not with \code{stack = FALSE}.}
 
 \item{progress}{Logical, default \code{interactive()}. Show text progress bars for the time-consuming steps. With
 \code{stack = TRUE} there is one bar per step (titled like the entries of \code{$time}): the nuisance fits and the

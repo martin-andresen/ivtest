@@ -249,6 +249,9 @@
 #'   check the variable before binning, so cutting a three-valued D to two values does not make \code{"AHS"} run:
 #'   binarize D outside \code{ivtest()} for that. With \code{block}, D and Y may not need binning
 #'   (\code{"none"} or a count at least as large as the number of distinct values).
+#'   With \code{"equisized:K"} or \code{"equidistant:K"} the cut points are computed from the full sample, that is
+#'   from both sample halves, although everything else up to the final test is estimated within a half. They use only
+#'   the variable's own distribution, so the effect on size should be negligible; give cut points to avoid it.
 #' @param Dcut.slack Optional, for \code{condition = "KR"} only: makes the KR test robust to coarsening of the treatment.
 #'   Binning D into the bins of \code{Dcut} adds to the tested assumptions that the instrument moves no unit within a
 #'   bin (such moves change Y without changing the binned treatment, a violation of exclusion for it). With
@@ -431,6 +434,7 @@
 #'   core.
 #' @param sets Character, \code{"minimal"} (the default), \code{"all"}, \code{"singletons"} or \code{"learned"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"learned"} uses one set per treatment value, learned from the data on the training half, so the outcome is not discretized (\code{Ycut}, \code{Ysubsets} and \code{gridtypeY} are not used) and the number of conditions is J (plus J-1 first-stage conditions with \code{include.firststage = TRUE}, not the default here), independent of the number of outcome values. The set at treatment value m is the set of (Y, X) where a regression forest estimates the instrument-induced change in the mass at (D = m, Y) to be positive (above \code{set_cutoff}); it is estimated within each sample half, used out of bag on the training half and applied to the other half for the held-out test. Any such set gives a valid condition, so the quality of the estimate only affects power. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value; duplicate sets are dropped, so for at most three outcome values this equals \code{"minimal"}). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. \code{"all"} is not minimal: at the lowest and highest treatment value its extra sets (unions of outcome values, 2^L-2-L per end value) are implied by the singleton conditions, since the conditions are additive over outcome values there, so they add nothing in the population and \code{"all"} is \code{"minimal"} plus these redundant conditions. They are kept as a deliberate superset, not as a recommendation: they can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for); no simulation has compared them. At interior values there are no redundant sets under any option, as a set and its complement are different conditions. \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
 #' @param set_cutoff Nonnegative number, default 0. With \code{sets = "learned"}: the learned set at each treatment value contains the (Y, X) where the estimated instrument-induced mass change exceeds this cutoff. \code{mw_cutoff} is a deprecated name.
+#' @param set_quantiles Numeric vector in [0, 1), default \code{NULL}. With \code{sets = "learned"}: scale-free alternative to \code{set_cutoff} (give one of the two). A level q cuts the learned sets at the q-quantile of the positive estimated mass changes (and, on the outflow side, of the absolute value of the negative ones), separately by treatment value, instrument margin and sample half; the held-out half uses the cutoff of the other half. With a positive level or cutoff, interior treatment values get a second condition for the outflow side. Several levels make the level a margin \code{"cutoff"} that is selected over on the training half. Not with \code{stack = FALSE}.
 #' @param mw_cutoff,mw_sets Deprecated. They belonged to the multivalued-treatment version of \code{condition = "MW"}, which is replaced by \code{condition = "KR"} with \code{sets = "learned"}; \code{mw_cutoff} is the old name of \code{set_cutoff}, and \code{mw_sets} is an error if set.
 #' @param joint Deprecated; use \code{sets}. \code{joint = TRUE} is \code{sets = "all"} and \code{joint = FALSE} is \code{sets = "singletons"}. Passing it gives a warning, and passing it together with \code{sets} is an error.
 #'
@@ -592,7 +596,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
                  gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("minimal","all","singletons","learned"),joint=NULL,include.firststage=NULL,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=FALSE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
-                 doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=NULL,mw_cutoff=NULL,set_cutoff=0,progress=interactive(),
+                 doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=NULL,mw_cutoff=NULL,set_cutoff=0,set_quantiles=NULL,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),Gparameters=list(),grfparameters=list(),
                  Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L,file=NULL,keep_fits=FALSE
@@ -1029,6 +1033,11 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   }
   stopifnot(is.numeric(set_cutoff), length(set_cutoff) == 1L, set_cutoff >= 0)
   mw_cutoff <- set_cutoff
+  if (!is.null(set_quantiles)) {
+    stopifnot(is.numeric(set_quantiles), length(set_quantiles) >= 1L, !anyNA(set_quantiles), set_quantiles >= 0, set_quantiles < 1)
+    if (set_cutoff > 0) stop("Give `set_cutoff` or `set_quantiles`, not both.", call. = FALSE)
+    set_quantiles <- sort(unique(set_quantiles))
+  }
   condition=match.arg(condition,c("simple","KR","MW","AHS","all"),several.ok=TRUE)
   if ("all" %in% condition) {
     condition=c("simple","KR","MW","AHS")
@@ -1036,7 +1045,12 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ## sets = "learned": outcome sets are learned on the training half, so the outcome is not discretized.
   learned_kr <- ("KR" %in% condition) && identical(sets, "learned")
   ## Experimental: also test the outflow side 1{D > m} + 1{D = m} 1{ghat < -cutoff} at every treatment value above the lowest.
-  learned_two <- learned_kr && isTRUE(ivt_getOption("ivtest.learned_two_sided"))
+  if (!is.null(set_quantiles) && !learned_kr) stop("`set_quantiles` requires sets = \"learned\".", call. = FALSE)
+  if (!is.null(set_quantiles) && !stack) stop("`set_quantiles` is not supported with stack = FALSE.", call. = FALSE)
+  ## With a positive cutoff the inflow and outflow sets are no longer complements, so interior values need both rows.
+  cut_levels <- if (is.null(set_quantiles)) 0 else set_quantiles
+  learned_two <- learned_kr && (set_cutoff > 0 || any(cut_levels > 0))
+  select_cut <- learned_kr && length(cut_levels) > 1L
   if (slack_on && !identical(condition, "KR")) {
     stop("`Dcut.slack` is only used by condition = \"KR\"; run other conditions in a separate call.", call. = FALSE)
   }
@@ -1137,7 +1151,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   }
 
   ##VALIDATE POOL/SELECT
-  pool_vocab <- c("zmargin", "dval", "yval", "condition", "equation", "sample", if (has_block) "block")
+  pool_vocab <- c("zmargin", "dval", "yval", "condition", "equation", "sample", if (has_block) "block", "cutoff")
   pool_input <- pool
   if ((sum(pool=="none")==1)&(sum(pool=="all")==1)) stop("Do not specify both none and all in pool().")
   else if (sum(pool=="all")==1) pool=setdiff(pool_vocab,"sample")
@@ -1168,6 +1182,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   if (is.null(pool)) pool <- setdiff(pool_default, if (is.null(select)) character() else select)
   if (is.null(select)) select <- setdiff(select_default, if (is.null(pool_input)) character() else pool)
   select <- intersect(select, pool_vocab)
+  ## The set cutoff is chosen on the training half unless the user pools over it.
+  if (select_cut && !"cutoff" %in% pool) select <- union(select, "cutoff")
 
   ## Default: the first-stage conditions are in, except with sets = "learned", where the learned set at each value is the
   ## minimizer over all sets and so implies them in the population.
@@ -1194,7 +1210,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     if (("KR" %in% condition) || (!isTRUE(linearD) && data.table::uniqueN(data[[D]], na.rm = TRUE) > 2L)) "dval",
     if ("KR" %in% condition) "yval",
     if (length(condition) > 1L) "condition",
-    if (has_block) "block"
+    if (has_block) "block",
+    if (select_cut) "cutoff"
   )
   local <- has_feat || learned_kr || length(intersect(select, possible_sel)) > 0L
   ## Without features there is no search to concentrate power, and pooling would only average the
@@ -1473,7 +1490,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       )
     }
 
-    allowed_select <- c("zmargin","dval","yval","condition","equation")
+    allowed_select <- c("zmargin","dval","yval","condition","equation","cutoff")
     bad_select <- setdiff(select, allowed_select)
     if (length(bad_select) > 0L) {
       stop(
@@ -2865,11 +2882,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       ## One learned set per treatment value (see the KR Q block): `learned` builds Q from the row's own-half
       ## out-of-bag set, `learned_test` from the opposite half's, for the held-out stage; `fs` is the full-outcome-set
       ## first-stage row.
-      return(data.table::rbindlist(lapply(Dsup, function(dv) {
-        yv <- c("learned", "learned_test", if (learned_two && dv != min(Dsup)) c("learned_out", "learned_out_test"),
+      ## The outflow rows are needed only at interior values and positive cutoffs; the endpoints have one side each.
+      return(data.table::rbindlist(lapply(Dsup, function(dv) data.table::rbindlist(lapply(cut_levels, function(q) {
+        two_here <- learned_two && dv != min(Dsup) && dv != max(Dsup) && (set_cutoff > 0 || q > 0)
+        yv <- c("learned", "learned_test", if (two_here) c("learned_out", "learned_out_test"),
                 if (include.firststage && dv != max(Dsup)) "fs")
-        data.table::data.table(dval = dv, yval = yv, Avals = rep(list(NA_integer_), length(yv)))
-      })))
+        out <- data.table::data.table(dval = dv, yval = yv, Avals = rep(list(NA_integer_), length(yv)))
+        if (!is.null(set_quantiles)) out[, cutoff := q]
+        out
+      })))))
     }
     L <- length(Ysup)
     A_specs <- list()
@@ -3393,6 +3414,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
         s_ind <- as.numeric(abs(rk_D - rk_m) <= w_pool)
       } else s_ind <- as.numeric(data[[Dcol]][i_lrn] == data$dval[i_lrn])
       data.table::set(data, i = i_lrn, j = "s_m__", value = s_ind * ipw_kr[i_lrn])
+      ## one ghat forest per treatment value: fit on the rows of the first cutoff level and copy to the others
+      i_fit <- if (!"cutoff" %in% names(data)) i_lrn else i_lrn[data$cutoff[i_lrn] == cut_levels[1L]]
       ## experimental (sim): one forest per margin cell with the treatment value (its rank) as a feature, instead of
       ## one forest per treatment value; the forest chooses where to pool neighbouring values. A unit appears once per
       ## value, so its rows are clustered (own id unless the user clusters) to keep out-of-bag predictions honest.
@@ -3403,12 +3426,12 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       }
       fit_models(
         DT = data,
-        i = i_lrn,
+        i = i_fit,
         forest_type = "regression",
         y_name = "s_m__",
         x_names = null_if_empty(c(X_forest, y_name_rhs, if (stack_g) "dval_rk__")),
         folds = if ("C" %in% crossfit) foldname else NULL,
-        margins = if (stack_g) setdiff(margins, c("dval", "yval")) else margins,
+        margins = if (stack_g) setdiff(margins, c("dval", "yval", "cutoff")) else setdiff(margins, "cutoff"),
         weight_name = weight,
         cluster_name = if (stack_g && is.null(cluster)) "cl_id__" else cluster,
         forest_opts = forest_args(2000L, Gparameters),
@@ -3416,24 +3439,57 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       )
       if (stack_g) data[, c("dval_rk__", if (is.null(cluster)) "cl_id__") := NULL]
       g_ <- rep(NA_real_, nrow(data))
-      g_[i_lrn] <- data[["pred"]][i_lrn]
       keycols <- intersect(c("id_", "dval", "zmargin", "block"), names(data))
       kk <- do.call(paste, c(lapply(keycols, function(cc) data[[cc]]), sep = "\r"))
-      g_[i_tst] <- data[["pred_o"]][i_lrn][match(kk[i_tst], kk[i_lrn])]
+      m_fit <- i_fit[match(kk[i_lrn], kk[i_fit])]
+      g_[i_lrn] <- data[["pred"]][m_fit]
+      lvl <- if (is.null(set_quantiles)) rep(0, nrow(data)) else if ("cutoff" %in% names(data)) data[["cutoff"]] else rep(cut_levels[1L], nrow(data))
+      kl <- paste(kk, lvl, sep = "\r")
+      g_[i_tst] <- data[["pred_o"]][m_fit][match(kl[i_tst], kl[i_lrn])]
       data[, s_m__ := NULL]
 
+      ## Thresholds. Rows of one half are used with their own ghat when that half is searched, and with the other
+      ## half's ghat when it is held out, so the latter take their threshold from the other half. No held-out data
+      ## enter a threshold.
+      thr_in <- thr_out <- rep(mw_cutoff, nrow(data))
+      if (!is.null(set_quantiles)) {
+        cell <- do.call(paste, c(lapply(intersect(c("dval", "zmargin", "block"), names(data)), function(cc) data[[cc]]), sep = "\r"))
+        smp <- as.character(data[["sample"]])
+        halves <- unique(smp[i_lrn])
+        stopifnot(length(halves) == 2L)
+        tr <- data.table::data.table(cell = cell[i_lrn], smp = smp[i_lrn], lvl = lvl[i_lrn], g = g_[i_lrn])
+        qpos <- function(x, q) { x <- x[is.finite(x) & x > 0]; if (q == 0 || !length(x)) 0 else unname(stats::quantile(x, q)) }
+        th <- tr[, list(tin = qpos(g, lvl[1L]), tout = qpos(-g, lvl[1L])), by = list(cell, smp, lvl)]
+        key_th <- paste(th$cell, th$smp, th$lvl, sep = "\r")
+        set_thr <- function(i, from) {
+          m <- match(paste(cell[i], from, lvl[i], sep = "\r"), key_th)
+          thr_in[i] <<- th$tin[m]
+          thr_out[i] <<- th$tout[m]
+        }
+        other <- ifelse(smp == halves[1L], halves[2L], halves[1L])
+        set_thr(i_lrn, smp[i_lrn])
+        set_thr(i_tst, other[i_tst])
+      }
+
       Dv <- data[[Dcol]]; dvv <- data[["dval"]]
-      inset <- as.numeric(g_ > mw_cutoff)
+      inset <- as.numeric(g_ > thr_in)
       q_set <- ifelse(dvv == data$dmin__, -as.numeric(Dv == dvv) * inset,
                       as.numeric(Dv >= dvv) - as.numeric(Dv == dvv) * inset)
-      q_out <- as.numeric(Dv > dvv) + as.numeric(Dv == dvv) * as.numeric(g_ < -mw_cutoff)
+      q_out <- as.numeric(Dv > dvv) + as.numeric(Dv == dvv) * as.numeric(g_ < -thr_out)
       if (learned_two) {
+        ## at a positive cutoff the top value's single row is the outflow form
+        top__ <- which(dvv == max(Dv, na.rm = TRUE) & (thr_out > 0 | (lvl > 0)))
+        q_set[top__] <- q_out[top__]
         i_out <- which(data$condition == "KR" & data$yval == "learned_out")
         i_outt <- which(data$condition == "KR" & data$yval == "learned_out_test")
-        g_[i_out] <- g_[i_lrn][match(kk[i_out], kk[i_lrn])]
-        g_[i_outt] <- g_[i_tst][match(kk[i_outt], kk[i_tst])]
-        q_out <- as.numeric(Dv > dvv) + as.numeric(Dv == dvv) * as.numeric(g_ < -mw_cutoff)
-        data.table::set(data, i = c(i_out, i_outt), j = "Q", value = q_out[c(i_out, i_outt)])
+        if (length(i_out)) {
+          g_[i_out] <- g_[i_lrn][match(kl[i_out], kl[i_lrn])]
+          g_[i_outt] <- g_[i_tst][match(kl[i_outt], kl[i_tst])]
+          set_thr_ok <- !is.null(set_quantiles)
+          if (set_thr_ok) { set_thr(i_out, smp[i_out]); set_thr(i_outt, other[i_outt]) }
+          q_out <- as.numeric(Dv > dvv) + as.numeric(Dv == dvv) * as.numeric(g_ < -thr_out)
+          data.table::set(data, i = c(i_out, i_outt), j = "Q", value = q_out[c(i_out, i_outt)])
+        }
       }
       q_fs <- ifelse(dvv == data$dmin__, -as.numeric(Dv == dvv), as.numeric(Dv > dvv))
       data.table::set(data, i = c(i_lrn, i_tst), j = "Q", value = q_set[c(i_lrn, i_tst)])
@@ -3874,7 +3930,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ## sets = "learned": the held-out stage uses the scores (and outcome residuals) of the `learned_test` copy of each row,
   ## built from the opposite half's ghat; the copies are then dropped (each half is the held-out half of the other direction).
   if (learned_kr) {
-    keycols <- intersect(c("id_", "dval", "zmargin", "block"), names(data))
+    keycols <- intersect(c("id_", "dval", "zmargin", "block", "cutoff"), names(data))
     kk <- do.call(paste, c(lapply(keycols, function(cc) data[[cc]]), sep = "\r"))
     data[, resid_outcome_test__ := NA_real_]
     drop_rows <- integer()

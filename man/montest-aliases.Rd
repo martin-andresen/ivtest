@@ -91,10 +91,9 @@ montest(
   Gparameters = list(),
   grfparameters = list(),
   Zlevel = NULL,
-  FE.method = c("demean", "iterate"),
-  FE.rounds = 5L,
   file = NULL,
-  keep_fits = FALSE
+  keep_fits = FALSE,
+  multiforest = NULL
 )
 
 montestplot(object, sample = NULL, margins = NULL, grid = TRUE, numX = 10)

@@ -166,6 +166,7 @@
 #' @param file Only with several seeds: optional path of an rds file in which the runs are saved after every seed, so
 #'   that an interrupted call resumes, see \link{ivtest-seeds}.
 #' @param keep_fits Only with several seeds: logical, also keep the full output of every seed (default \code{FALSE}).
+#' @param multiforest Character vector of the steps that use multi-output forests instead of one forest per margin cell, or \code{NULL} (the default: none, every forest is fitted separately). \code{"Q"}: the nuisance forests for the pseudo-outcome Q (one \code{grf::multi_regression_forest} per instrument contrast and sample half, with the treatment thresholds, outcome sets and conditions as outputs). \code{"C"}: the causal forests (one \code{grf::multi_arm_causal_forest} per sample half, with the instrument bins as arms and the same margins as outputs; an instrument contrast is the difference between its two arms). The outputs share their splits, which borrows strength across margins and is much faster with many margins, but can be less sharp when the margins depend on different covariates. Each step is used only where its layout allows it (the same units and covariates in every cell, a categorical instrument, no variance-based shrinkage, no blocks); with \code{inner.folds}, one forest per inner fold is fitted as usual, but each with all the margins as outputs; other groups silently use separate forests. \code{"Z"}: the instrument propensities (one \code{grf::probability_forest} per sample half on the instrument bins; the propensity of a cell is \eqn{p_m/(p_{m-1}+p_m)} from the class probabilities, which is exact but also uses the units of the other bins and can be noisy where two adjacent bins are thin). \code{TRUE} is \code{c("Q", "C", "Z")}. Not used for the outcome nuisance of \code{"MW"}/\code{"AHS"}, or the learned sets.
 #' @param miness Positive number, default 10. For the local (forest/CART) tests with a binary instrument: the
 #'   minimum effective sample size of the inverse probability weights (\eqn{1/e} for \eqn{Z=1}, \eqn{1/(1-e)} for
 #'   \eqn{Z=0}) in each instrument arm of every candidate subgroup, \eqn{(\sum w)^2 / \sum_c (\sum_{i\in c} w_i)^2} with
@@ -282,23 +283,6 @@
 #'   causal forests), the scores, tests and overlap diagnostics use the rows. Under \code{parametric = TRUE} only a
 #'   forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
 #'   number given unequal weights, rows per cell and the share of each variable's variation that is within cells.
-#' @param FE.method Currently without effect on any supported call: fixed effects require \code{parametric = TRUE} with
-#'   \code{doubly.robust = FALSE} and \code{target = "overlap"}, which fit none of the models it governs. With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
-#'   and the outcome residual combine the covariates with the fixed effects. \code{"demean"} (default): the target
-#'   and the covariates are residualized on the fixed effects and a forest is fitted to the residuals. This is exact
-#'   only if the target is linear in the covariates (or the fixed effects do not move their distribution), since a
-#'   nonlinear function of the covariates is not a function of the residualized covariates. \code{"iterate"}: a model
-#'   \eqn{m(X)} plus additive effects, where the forest takes the covariates as they are: the effects are fitted to
-#'   the target, then \code{FE.rounds} times the forest to the target minus the effects and the effects again to the
-#'   target minus the forest prediction. Covariates that the fixed effects absorb, and terms built from fixed-effect
-#'   variables only, are left out, as under \code{"demean"}. The conditional variance of a binary instrument is not
-#'   additive even if its mean is, so that model remains an approximation. The score-variance model behind
-#'   \code{priority}, the causal forests and the search are unaffected. Needs fixed effects, covariates and a forest
-#'   nuisance (under \code{parametric = TRUE} only a forest variance model is affected); otherwise there is a warning.
-#'   Each affected model fits \code{FE.rounds} forests instead of one. \code{$fe.iteration} gives, for each of
-#'   them, the number of rounds and the change in the fitted values in the last round (root weighted mean square,
-#'   relative to the standard deviation of the residual; part of it is the forest's own randomness).
-#' @param FE.rounds Number of rounds under \code{FE.method = "iterate"}, default 5.
 #' @param Zcontrol Logical, default TRUE; used only with several instruments (\code{D ~ Z1 + Z2}). Each instrument
 #'   is then tested as a separate block of one stacked problem (the block label is the instrument name) with the
 #'   other instruments as additional covariates (in \code{fml}, \code{fml.Z}, \code{fml.Q}, \code{fml.C},
@@ -599,7 +583,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=NULL,mw_cutoff=NULL,set_cutoff=0,set_quantiles=NULL,progress=interactive(),
                  cp=0,maxrankcp=10L,Rparameters=list(),alpha=0.05,prune=TRUE,screen="power",parametric=FALSE,
                  Zparameters=list(),Yparameters=list(),Qparameters=list(),Cparameters=list(),Sparameters=list(),Gparameters=list(),grfparameters=list(),
-                 Zlevel=NULL,FE.method=c("demean","iterate"),FE.rounds=5L,file=NULL,keep_fits=FALSE
+                 Zlevel=NULL,file=NULL,keep_fits=FALSE,multiforest=NULL
 ){
 
   ## `joint` is the former name of `sets`.
@@ -949,6 +933,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   } else {
     crossfit <- match.arg(crossfit, c("Z", "Q", "C", "Y"), several.ok = TRUE)
   }
+  multiforest <- if (is.null(multiforest) || identical(multiforest, FALSE)) character() else
+    match.arg(if (isTRUE(multiforest)) c("Q", "C", "Z") else multiforest, c("Q", "C", "Z"), several.ok = TRUE)
   if (!is.null(local)) {
     stop("The `local` argument has been removed. The subgroup search is now run automatically whenever the forest ",
          "covariates (`fml`, `fml.C`) are non-empty or `condition` includes \"MW\"/\"AHS\" (which use Y as a feature); ",
@@ -974,11 +960,6 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
             is.finite(priority.floor), priority.floor > 0, priority.floor <= 1)
   priority.var <- match.arg(priority.var)
   C.features <- match.arg(C.features)
-  FE.method <- match.arg(FE.method)
-  if (!is.numeric(FE.rounds) || length(FE.rounds) != 1L || !is.finite(FE.rounds) || FE.rounds < 1 ||
-      FE.rounds != round(FE.rounds)) {
-    stop("Argument FE.rounds must be a positive integer.", call. = FALSE)
-  }
   pvalue <- match.arg(pvalue)
   stopifnot(is.numeric(minvar), length(minvar) == 1L, is.finite(minvar), minvar >= 0, minvar < 1)
   overlap.check <- match.arg(overlap.check)
@@ -2105,25 +2086,15 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   forest_has_raw <- !is.null(X_forest_info) &&
     isTRUE(X_forest_info$n_raw > 0L)
 
-  ## Under FE.method = "iterate" the nuisance forests take X as it is, so the search's columns are not reused.
-  fe_iterate <- FE.method == "iterate" && has_FE
-  fe_log <- list()
-  note_iteration <- function(info, label) {
-    if (!is.null(info$iteration)) {
-      fe_log[[length(fe_log) + 1L]] <<- data.table::data.table(nuisance = label, info$iteration)
-    }
-    invisible(NULL)
-  }
-
   X_names_reuse_for_Z <- if (
-    !isTRUE(parametric) && !fe_iterate &&
+    !isTRUE(parametric) &&
       !forest_has_raw &&
       identical(X_expr_Z, X_expr_forest) &&
       identical(Rparameters, Zparameters)
   ) X_forest_info$x_names else NULL
 
   X_names_reuse_for_Q <- if (
-    !isTRUE(parametric) && !fe_iterate &&
+    !isTRUE(parametric) &&
       !forest_has_raw &&
       identical(X_expr_Q, X_expr_forest) &&
       identical(Rparameters, Qparameters)
@@ -2194,10 +2165,9 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     partial_out_y_fe = TRUE,
     progress_title = if (length(margins) > 0L) step_bar(lbl_Z, always = TRUE),
     level = if (!is.null(Zlevel)) "zcell__",
-    fe_method = FE.method,
-    fe_rounds = FE.rounds
+    zprob = if ("Z" %in% multiforest) list(arm_levels = tryCatch(as.numeric(Zsup), error = function(e) NULL)),
+    unit_name = "id_"
   )
-  note_iteration(Z_hat_info, "instrument")
   if (!is.null(rows_est)) copy_from_ref(zhat)
   v_level <- NULL
 
@@ -2351,12 +2321,9 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       partial_out_y_fe = TRUE,
       i = if (is.null(rows_est)) which(data$z_use_linear_score) else intersect(rows_est, which(data$z_use_linear_score)),
       progress_title = if (length(margins) > 0L) step_bar(paste0(lbl_Z, " (variance)"), always = TRUE),
-      level = if (!is.null(Zlevel)) "zcell__",
-      fe_method = FE.method,
-      fe_rounds = FE.rounds
+      level = if (!is.null(Zlevel)) "zcell__"
     )
     v_level <- v_info$level
-    note_iteration(v_info, "instrument variance")
     if (!is.null(rows_est)) copy_from_ref(zvarhat)
   }
 
@@ -2430,11 +2397,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
         x_prefix = "__xy",
         keep_x = FALSE,
         return_residual = TRUE,
-        partial_out_y_fe = TRUE,
-        fe_method = FE.method,
-        fe_rounds = FE.rounds
+        partial_out_y_fe = TRUE
       )
-      note_iteration(Y_res_info, paste("outcome", restore_aliases(Y[k], alias_map)))
 
       ## Optional cleanup: keep Y.res, drop nuisance fitted value.
       data[, (yhat) := NULL]
@@ -3642,10 +3606,9 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       partial_out_y_fe = TRUE,
       i = i_base,
       progress_title = step_bar(lbl_Q),
-      fe_method = FE.method,
-      fe_rounds = FE.rounds
+      multi_by = if ("Q" %in% multiforest) setdiff(margins, c("zmargin", "block", "linear")),
+      unit_name = "id_"
     )
-    note_iteration(Q_hat_base, "Q")
   }
 
   if (length(i_yres)) {
@@ -3685,15 +3648,8 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       return_residual = FALSE,
       partial_out_y_fe = TRUE,
       i = i_yres,
-      progress_title = step_bar(lbl_Q),
-      fe_method = FE.method,
-      fe_rounds = FE.rounds
+      progress_title = step_bar(lbl_Q)
     )
-    note_iteration(Q_hat_yres, "Q (AHS)")
-  }
-  if (FE.method == "iterate" && !length(fe_log)) {
-    warning("`FE.method = \"iterate\"` had no effect: it needs fixed effects, covariates that they do not absorb ",
-            "and a forest nuisance (under `parametric = TRUE` only a forest variance model is affected).", call. = FALSE)
   }
 
   ## Check for usable (residual) variation in Q
@@ -3831,7 +3787,10 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       row_v = need_ols_v,
       z_linear_score_name = "z_use_linear_score",
       fit_forest = isTRUE(local) || isTRUE(doubly.robust),
-      progress_title = step_bar(lbl_C)
+      progress_title = step_bar(lbl_C),
+      multi_arm = "C" %in% multiforest,
+      arm_levels = tryCatch(as.numeric(Zsup), error = function(e) NULL),
+      unit_name = "id_"
     )
   }
 
@@ -4529,7 +4488,6 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       residual_share = if (length(ovl$rho)) data.table::rbindlist(ovl$rho, use.names = TRUE, fill = TRUE) else NULL,
       check = overlap.check,
       level = level_out),
-    fe.iteration = if (length(fe_log)) data.table::rbindlist(fe_log) else NULL,
     margins = (if (learned_kr) margin_index[is.na(yval) | !grepl("_test$", yval)] else margin_index)[, setdiff(names(margin_index), "Avals"), with = FALSE],
     Ylookup = Ylookup,
     binning = c(if (need_binarized_Z) list(Z = binning_Z),

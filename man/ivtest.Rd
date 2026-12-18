@@ -88,10 +88,9 @@ ivtest(
   Gparameters = list(),
   grfparameters = list(),
   Zlevel = NULL,
-  FE.method = c("demean", "iterate"),
-  FE.rounds = 5L,
   file = NULL,
-  keep_fits = FALSE
+  keep_fits = FALSE,
+  multiforest = NULL
 )
 }
 \arguments{
@@ -567,29 +566,12 @@ causal forests), the scores, tests and overlap diagnostics use the rows. Under \
 forest variance model is affected. \code{$overlap$level} describes the cell table: number of cells, effective
 number given unequal weights, rows per cell and the share of each variable's variation that is within cells.}
 
-\item{FE.method}{Currently without effect on any supported call: fixed effects require \code{parametric = TRUE} with
-\code{doubly.robust = FALSE} and \code{target = "overlap"}, which fit none of the models it governs. With fixed effects, how the forest models of the instrument, its conditional variance, \code{Q}
-and the outcome residual combine the covariates with the fixed effects. \code{"demean"} (default): the target
-and the covariates are residualized on the fixed effects and a forest is fitted to the residuals. This is exact
-only if the target is linear in the covariates (or the fixed effects do not move their distribution), since a
-nonlinear function of the covariates is not a function of the residualized covariates. \code{"iterate"}: a model
-\eqn{m(X)} plus additive effects, where the forest takes the covariates as they are: the effects are fitted to
-the target, then \code{FE.rounds} times the forest to the target minus the effects and the effects again to the
-target minus the forest prediction. Covariates that the fixed effects absorb, and terms built from fixed-effect
-variables only, are left out, as under \code{"demean"}. The conditional variance of a binary instrument is not
-additive even if its mean is, so that model remains an approximation. The score-variance model behind
-\code{priority}, the causal forests and the search are unaffected. Needs fixed effects, covariates and a forest
-nuisance (under \code{parametric = TRUE} only a forest variance model is affected); otherwise there is a warning.
-Each affected model fits \code{FE.rounds} forests instead of one. \code{$fe.iteration} gives, for each of
-them, the number of rounds and the change in the fitted values in the last round (root weighted mean square,
-relative to the standard deviation of the residual; part of it is the forest's own randomness).}
-
-\item{FE.rounds}{Number of rounds under \code{FE.method = "iterate"}, default 5.}
-
 \item{file}{Only with several seeds: optional path of an rds file in which the runs are saved after every seed, so
 that an interrupted call resumes, see \link{ivtest-seeds}.}
 
 \item{keep_fits}{Only with several seeds: logical, also keep the full output of every seed (default \code{FALSE}).}
+
+\item{multiforest}{Character vector of the steps that use multi-output forests instead of one forest per margin cell, or \code{NULL} (the default: none, every forest is fitted separately). \code{"Q"}: the nuisance forests for the pseudo-outcome Q (one \code{grf::multi_regression_forest} per instrument contrast and sample half, with the treatment thresholds, outcome sets and conditions as outputs). \code{"C"}: the causal forests (one \code{grf::multi_arm_causal_forest} per sample half, with the instrument bins as arms and the same margins as outputs; an instrument contrast is the difference between its two arms). The outputs share their splits, which borrows strength across margins and is much faster with many margins, but can be less sharp when the margins depend on different covariates. Each step is used only where its layout allows it (the same units and covariates in every cell, a categorical instrument, no variance-based shrinkage, no blocks); with \code{inner.folds}, one forest per inner fold is fitted as usual, but each with all the margins as outputs; other groups silently use separate forests. \code{TRUE} is \code{c("Q", "C")}. Not used for the instrument nuisance \code{Z.hat}, the outcome nuisance of \code{"MW"}/\code{"AHS"}, or the learned sets.}
 }
 \value{
 With several seeds, an object of class \code{"ivtest_seeds"}, see \link{ivtest-seeds}. Otherwise a named list:

@@ -1,5 +1,9 @@
 # ivtest (development version)
 
+* Removed: the options `FE.method` and `FE.rounds` and the output `$fe.iteration`. The `"iterate"` method was old testing code; the default (demeaning) was the only supported one. A warning is given when an explicitly requested `multiforest` step has to use separate forests, with the reason.
+
+* Added: `multiforest` in `ivtest()`: `"Q"` fits the nuisance forests of the pseudo-outcome with one multi-output regression forest per instrument contrast, `"C"` fits the causal forests with one multi-arm causal forest per sample half (instrument bins as arms). Off by default, so results do not change unless it is used; each step is switched on separately. With it, margins share their splits, which saves a lot of time with many margins.
+
 * Changed: the default of `sets` is `"all"` again (it was `"minimal"` since 2026-12-10). `"all"` uses every proper subset of the outcome values at every treatment value, so the lowest and highest values also include the unions of outcome values that `"minimal"` leaves out (redundant in the population, can add power for spread-out violations in finite samples). **Results change** for default KR calls with three or more outcome values.
 
 * Fixed: with `sets = "learned"`, the held-out test recentred its scores with the effect prediction for the set learned on the same half, not for the set being tested. **Results change** for `sets = "learned"` with `doubly.robust = TRUE`.

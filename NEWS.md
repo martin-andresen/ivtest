@@ -1,5 +1,11 @@
 # ivtest (development version)
 
+* Changed: the default of `sets` is `"all"` again (it was `"minimal"` since 2026-12-10). `"all"` uses every proper subset of the outcome values at every treatment value, so the lowest and highest values also include the unions of outcome values that `"minimal"` leaves out (redundant in the population, can add power for spread-out violations in finite samples). **Results change** for default KR calls with three or more outcome values.
+
+* Fixed: with `sets = "learned"`, the held-out test recentred its scores with the effect prediction for the set learned on the same half, not for the set being tested. **Results change** for `sets = "learned"` with `doubly.robust = TRUE`.
+
+* Changed: `sets = "learned"` with `testtype = "CART"` is now an error. That path tested each half with the sets learned on the same half.
+
 * Added: `set_quantiles` for `sets = "learned"`: cuts the learned sets at a quantile of the positive (and, for the outflow side, negative) estimated mass changes, so the cutoff is scale free. Several levels are selected over on the training half. With a positive quantile or `set_cutoff`, interior treatment values also get an outflow condition, and at a positive cutoff the highest value uses the outflow form. **Results change** for calls with `set_cutoff > 0`.
 
 * Added: `ivtest()` warns when `condition = "KR"` with `sets = "singletons"` is not sharp: a multivalued treatment (three or more values) with four or more outcome values. (The existing warning for `include.firststage = FALSE` without `"simple"` and four or more treatment values stays.) Results do not change.

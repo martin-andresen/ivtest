@@ -432,7 +432,7 @@
 #'   search. It reaches regression and causal forests alike, so arguments only one of them accepts belong in the
 #'   forest's own list. \code{num.threads} applies to both fitting and predicting; without it \pkg{grf} uses every
 #'   core.
-#' @param sets Character, \code{"minimal"} (the default), \code{"all"}, \code{"singletons"} or \code{"learned"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"learned"} uses one set per treatment value, learned from the data on the training half, so the outcome is not discretized (\code{Ycut}, \code{Ysubsets} and \code{gridtypeY} are not used) and the number of conditions is J (plus J-1 first-stage conditions with \code{include.firststage = TRUE}, not the default here), independent of the number of outcome values. The set at treatment value m is the set of (Y, X) where a regression forest estimates the instrument-induced change in the mass at (D = m, Y) to be positive (above \code{set_cutoff}); it is estimated within each sample half, used out of bag on the training half and applied to the other half for the held-out test. Any such set gives a valid condition, so the quality of the estimate only affects power. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value; duplicate sets are dropped, so for at most three outcome values this equals \code{"minimal"}). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. \code{"all"} is not minimal: at the lowest and highest treatment value its extra sets (unions of outcome values, 2^L-2-L per end value) are implied by the singleton conditions, since the conditions are additive over outcome values there, so they add nothing in the population and \code{"all"} is \code{"minimal"} plus these redundant conditions. They are kept as a deliberate superset, not as a recommendation: they can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for); no simulation has compared them. At interior values there are no redundant sets under any option, as a set and its complement are different conditions. \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
+#' @param sets Character, \code{"all"} (the default), \code{"minimal"}, \code{"singletons"} or \code{"learned"}. Only for \code{condition = "KR"}: which sets A of outcome values enter the Kwon-Roth conditions. \code{"learned"} uses one set per treatment value, learned from the data on the training half, so the outcome is not discretized (\code{Ycut}, \code{Ysubsets} and \code{gridtypeY} are not used) and the number of conditions is J (plus J-1 first-stage conditions with \code{include.firststage = TRUE}, not the default here), independent of the number of outcome values. The set at treatment value m is the set of (Y, X) where a regression forest estimates the instrument-induced change in the mass at (D = m, Y) to be positive (above \code{set_cutoff}); it is estimated within each sample half, used out of bag on the training half and applied to the other half for the held-out test. Any such set gives a valid condition, so the quality of the estimate only affects power. Not available with \code{testtype = "CART"}. \code{"all"} uses every proper subset of the outcome values at every treatment value. \code{"minimal"} uses the smallest family that is still sharp: each outcome value as a singleton set at the lowest treatment value, the complement of each at the highest, and all proper subsets at the interior values (where they are needed for sharpness). \code{"singletons"} uses only the cellwise conditions: as \code{"minimal"} at the lowest and highest value and each singleton and its complement at interior values (both bounds for each outcome value; duplicate sets are dropped, so for at most three outcome values this equals \code{"minimal"}). It has the fewest conditions, but is sharp only for a binary treatment or for at most three outcome values; with a multivalued treatment and four or more outcome values it omits 2^L-2-2L interior sets per value, which are neither a singleton nor the complement of one. \code{"all"} is not minimal: at the lowest and highest treatment value its extra sets (unions of outcome values, 2^L-2-L per end value) are implied by the singleton conditions, since the conditions are additive over outcome values there, so they add nothing in the population and \code{"all"} is \code{"minimal"} plus these redundant conditions. They are kept as a deliberate superset, not as a recommendation: they can raise power when a violation is spread over several values and lower it when it is concentrated (more conditions to correct for); no simulation has compared them. At interior values there are no redundant sets under any option, as a set and its complement are different conditions. \code{"minimal"} or \code{"singletons"} also run where \code{"all"} needs too much memory. With \code{include.firststage = TRUE} the first stages are tested under all three values.
 #' @param set_cutoff Nonnegative number, default 0. With \code{sets = "learned"}: the learned set at each treatment value contains the (Y, X) where the estimated instrument-induced mass change exceeds this cutoff. \code{mw_cutoff} is a deprecated name.
 #' @param set_quantiles Numeric vector in [0, 1), default \code{NULL}. With \code{sets = "learned"}: scale-free alternative to \code{set_cutoff} (give one of the two). A level q cuts the learned sets at the q-quantile of the positive estimated mass changes (and, on the outflow side, of the absolute value of the negative ones), separately by treatment value, instrument margin and sample half; the held-out half uses the cutoff of the other half. With a positive level or cutoff, interior treatment values get a second condition for the outflow side. Several levels make the level a margin \code{"cutoff"} that is selected over on the training half. Not with \code{stack = FALSE}.
 #' @param mw_cutoff,mw_sets Deprecated. They belonged to the multivalued-treatment version of \code{condition = "MW"}, which is replaced by \code{condition = "KR"} with \code{sets = "learned"}; \code{mw_cutoff} is the old name of \code{set_cutoff}, and \code{mw_sets} is an error if set.
@@ -593,7 +593,7 @@
 
 ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS=NULL,condition=NULL,inner.folds=NULL,crossfit=NULL,
                  stabilize.scores="hajek",aipw.clip="auto",drop_singletons=TRUE,drop_novar_Z=TRUE,weight=NULL,cluster=NULL,seed=10101,minsize=50L,miness=10,
-                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("minimal","all","singletons","learned"),joint=NULL,include.firststage=NULL,
+                 gridtypeY="equisized",gridtypeD="equisized",gridtypeZ="equisized",stratify=TRUE,sets=c("all","minimal","singletons","learned"),joint=NULL,include.firststage=NULL,
                  Ysubsets = 4L, Dsubsets = 4L,Zsubsets=4L,Zcut=NULL,Dcut=NULL,Ycut=NULL,Zcontrol=TRUE,.z_by_block=FALSE,Y.res=FALSE,C.features=c("raw","residualized","both"),testtype="forest",fe_rank_conservative=TRUE,fe_rank_adj=TRUE,
                  gridpoints=NULL,min_n=1L,pool=NULL,select=NULL,shrink=0,priority=TRUE,priority.floor=0.01,priority.var=c("model","scores"),pvalue=c("t","normal"),minvar=0.05,overlap.check=c("error","warn","off"),overlap.rho=c(0.01,0.05),overlap.sep=0.99,linearD=FALSE,linearZ=NULL,target=NULL,
                  doubly.robust=NULL,local=NULL,stack=TRUE,memcheck=TRUE,block=NULL,kr_sums=NULL,Dcut.slack=NULL,.Dref=NULL,mw_sets=NULL,mw_cutoff=NULL,set_cutoff=0,set_quantiles=NULL,progress=interactive(),
@@ -609,7 +609,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
     warning("`joint` is deprecated; use sets = \"all\" (joint = TRUE) or sets = \"singletons\" (joint = FALSE).", call. = FALSE)
     sets <- if (joint) "all" else "singletons"
   }
-  sets <- match.arg(sets, c("minimal", "all", "singletons", "learned"))
+  sets <- match.arg(sets, c("all", "minimal", "singletons", "learned"))
 
   ## Several seeds: run this call once per seed and combine (see R/seeds.R).
   if (length(seed) > 1L) {
@@ -1253,6 +1253,11 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       warning("`testtype = \"CART\"` needs covariates; using \"forest\".", call. = FALSE)
       testtype <- "forest"
     }
+  }
+  ## CART_test() has no way to use the sets learned on the other half, so each half would be tested with sets
+  ## learned from its own data.
+  if (learned_kr && testtype == "CART") {
+    stop("`sets = \"learned\"` is not available with `testtype = \"CART\"`; use `testtype = \"forest\"`.", call. = FALSE)
   }
   ## The score-variance model behind `priority` needs covariates.
   if (!has_X_expr_forest) priority <- FALSE
@@ -2966,7 +2971,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       nuniq <- function(col) if (has_block) max(vapply(blk_vals, function(b) data.table::uniqueN(data[block == b][[col]]), integer(1L))) else data.table::uniqueN(data[[col]])
       if (nuniq(Dbincol) >= 3L && nuniq(Ybincol) >= 4L) {
         warning("sets = \"singletons\" with a multivalued treatment and four or more outcome values omits the interior sets that ",
-                "are neither a singleton nor the complement of one, so the KR conditions are not sharp; use sets = \"minimal\" (the default) ",
+                "are neither a singleton nor the complement of one, so the KR conditions are not sharp; use sets = \"minimal\" or \"all\" ",
                 "or \"learned\" for a sharp test.", call. = FALSE)
       }
     }
@@ -3927,12 +3932,13 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   ## for them -- see crv1_mean()'s recentering).
   ## ------------------------------------------------------------
 
-  ## sets = "learned": the held-out stage uses the scores (and outcome residuals) of the `learned_test` copy of each row,
+  ## sets = "learned": the held-out stage uses the scores (and outcome residuals and effect predictions) of the `learned_test` copy of each row,
   ## built from the opposite half's ghat; the copies are then dropped (each half is the held-out half of the other direction).
   if (learned_kr) {
     keycols <- intersect(c("id_", "dval", "zmargin", "block", "cutoff"), names(data))
     kk <- do.call(paste, c(lapply(keycols, function(cc) data[[cc]]), sep = "\r"))
     data[, resid_outcome_test__ := NA_real_]
+    data[, pred_test__ := NA_real_]
     drop_rows <- integer()
     for (own_nm in c("learned", "learned_out")) {
       i_own <- which(data$condition == "KR" & data$yval == own_nm)
@@ -3943,6 +3949,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
       if (".resid_outcome" %in% names(data)) {
         data.table::set(data, i = i_own, j = "resid_outcome_test__", value = data[[".resid_outcome"]][i_tst][mt])
       }
+      if ("pred" %in% names(data)) data.table::set(data, i = i_own, j = "pred_test__", value = data[["pred"]][i_tst][mt])
       drop_rows <- c(drop_rows, i_tst)
     }
     if (length(drop_rows)) data <- data[-drop_rows]
@@ -4213,7 +4220,7 @@ ivtest=function(fml,data,fml.Z=NULL,fml.Q=NULL,fml.varZ=NULL,fml.C=NULL,fml.varS
   }
 
   if (!local) res=global_test(data,cluster=cluster,weight="w_eff",scores="scores",margins=margins,pool=poolmargins,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,return_infl=want_joint)
-  if (local && "forest" == testtype) res=forest_test(data,cluster=cluster,weight="w_eff",scores_test=if ("scores_test" %in% names(data)) "scores_test" else NULL,resid_outcome_test=if (learned_kr) "resid_outcome_test__" else NULL,sort_pred=pred_arg,sort_pred_o=pred_o_arg,minsize=minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,x_names=X_forest,pool=poolmargins,select=selectmargins,gridpoints=gridpoints,margins=margins,screen=screen,alpha=alpha,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,defer_selection=defer_selection)
+  if (local && "forest" == testtype) res=forest_test(data,cluster=cluster,weight="w_eff",scores_test=if ("scores_test" %in% names(data)) "scores_test" else NULL,resid_outcome_test=if (learned_kr) "resid_outcome_test__" else NULL,tau_test=if (learned_kr) "pred_test__" else NULL,sort_pred=pred_arg,sort_pred_o=pred_o_arg,minsize=minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,x_names=X_forest,pool=poolmargins,select=selectmargins,gridpoints=gridpoints,margins=margins,screen=screen,alpha=alpha,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,v=v_arg,center_inv_v=center_inv_v_arg,defer_selection=defer_selection)
   if (local && "CART" == testtype) res=CART_test(data, x_names=X_forest,margins=margins,weight="w_eff",cp = cp,maxrankcp = maxrankcp,alpha = alpha,prune = prune,  minsize = minsize,arm=arm_arg,arm_weight=armw_arg,miness=miness,infoz=infoz_arg,infod=infod_arg,minvar=minvar,screen=screen,cluster=cluster,select=selectmargins,rpart_options=Rparameters,fe_expr=FE_expr,fe_rank_adj=fe_rank_adj,x_rank_vars=x_rank_vars,center=center_arg,resid_treat=resid_treat_arg,resid_outcome=resid_outcome_arg,sample_weight=weight,recenter_propensity=recenter_propensity_arg,recenter_binary=recenter_binary_arg,tau=tau_arg,v=v_arg,defer_selection=defer_selection)
 
   ## Residuals per unit and block for the joint first stage without instrument controls (see joint_ols()).

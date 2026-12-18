@@ -5601,6 +5601,7 @@ forest_test <- function(
     scores  = "scores",
     scores_test = NULL,
     resid_outcome_test = NULL,
+    tau_test = NULL,
     x_names = NULL,
     minsize = 50L,
     arm = NULL,
@@ -5802,6 +5803,12 @@ forest_test <- function(
   if (!is.null(resid_outcome_v) && !is.null(resid_outcome_test)) {
     ro__ <- as.numeric(data[[as.character(resid_outcome_test)]])
     resid_outcome_v_test[!is.na(ro__)] <- ro__[!is.na(ro__)]
+  }
+  ## Held-out-stage effect predictions, likewise: the recentring must use the prediction for the set that is tested.
+  predv_test <- predv
+  if (!is.null(tau_test)) {
+    pt__ <- as.numeric(data[[as.character(tau_test)]])
+    predv_test[!is.na(pt__)] <- pt__[!is.na(pt__)]
   }
   sample_weight_v <- if (use_centering) {
     if (!is.null(sample_weight_col)) as.numeric(data[[sample_weight_col]]) else rep(1.0, n)
@@ -6460,7 +6467,7 @@ forest_test <- function(
     resid_outcome = if (use_centering || can_recenter) resid_outcome_v_test else NA_real_,
     sample_weight = if (use_centering) sample_weight_v else NA_real_,
     center = if (use_centering) center_v else FALSE,
-    tau = if (can_recenter) predv else NA_real_,
+    tau = if (can_recenter) predv_test else NA_real_,
     ## `v_v` is also needed by the centered test when center_inv_v is set (KR/MW with
     ## doubly.robust = FALSE, target = "all"), independently of can_recenter -- it is NULL
     ## otherwise. (Previously gated on can_recenter alone, so stabilize.scores = FALSE gave
